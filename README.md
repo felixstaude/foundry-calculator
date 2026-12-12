@@ -11,7 +11,7 @@ Live: https://felixstaude.github.io/foundry-calculator/
 - **Belts and miners**: an optional `logistics.json` per data version adds belt/pipe counts per flow and miner counts per resource ([format](docs/logistics-format.md)). Without it everything else works as before.
 - **Planning**: a target can be a rate or a machine count ("15 × Assembler III"). Any resource can get a per-minute limit; in *Maximize* mode the target rates are ratios and the solver finds the largest factor that fits the limits. *Whole machines* shows rounded-up counts with their utilization.
 - **Graph**: one node per recipe, laid out with ELK in the worker, drawn with React Flow.
-- **State**: saved in localStorage; "Link kopieren" puts the whole plan into the URL.
+- **State**: several named factories (plans) saved in localStorage, with undo/redo (Ctrl+Z / Ctrl+Shift+Z) and JSON export/import; "Link kopieren" puts the active plan into the URL, and opening such a link adds it as a new factory.
 
 ## Layout
 

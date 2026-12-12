@@ -61,9 +61,15 @@ test('a shared link restores the plan', async ({ page }) => {
   const url = await page.evaluate(() => navigator.clipboard.readText());
   expect(url).toContain('#p=');
 
-  await page.evaluate(() => localStorage.clear());
+  // Opens as a new factory named after the first target; the existing one stays.
+  await page.getByRole('button', { name: 'Neue Fabrik' }).click();
+  await page.goto('about:blank');
   await page.goto(url);
   await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+  const tab = page.getByRole('tablist', { name: 'Fabriken' }).getByRole('tab');
+  await expect(tab).toHaveText(['Fabrik 1', 'Fabrik 2', 'Science Pack I']);
+  await expect(tab.last()).toHaveAttribute('aria-selected', 'true');
+  expect(page.url()).not.toContain('#p=');
 });
 
 // Test values only, not game data.
@@ -138,4 +144,43 @@ test('maximize mode scales targets to the resource limits', async ({ page }) => 
   await page.getByRole('radio', { name: 'Genau' }).click();
   await expect(page.getByText(/nötig, aber auf .*\/min begrenzt/).first()).toBeVisible();
   await expect(page.getByText('Maximiert: Faktor')).toHaveCount(0);
+});
+
+test('factories keep separate plans and undo works per factory', async ({ page }) => {
+  await page.goto('./');
+  const factories = page.getByRole('tablist', { name: 'Fabriken' });
+  await expect(factories.getByRole('tab', { name: 'Fabrik 1' })).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Neue Fabrik' }).click();
+  await expect(factories.getByRole('tab', { name: 'Fabrik 2' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toHaveCount(0);
+
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Operator Bot');
+  await page.keyboard.press('Enter');
+  const bot = page.getByLabel('Rate in Stück pro Minute: Operator Bot');
+  await expect(bot).toBeVisible();
+
+  await factories.getByRole('tab', { name: 'Fabrik 1' }).click();
+  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+  await factories.getByRole('tab', { name: 'Fabrik 2' }).click();
+  await expect(bot).toBeVisible();
+
+  // Focus outside text fields, then undo the target add with the keyboard; redo with the button.
+  await page.locator('h1').click();
+  await page.keyboard.press('Control+z');
+  await expect(bot).toHaveCount(0);
+  await page.getByRole('button', { name: /^Wiederholen/ }).click();
+  await expect(bot).toBeVisible();
+
+  // Rename inline, reload: factories are persisted.
+  await factories.getByRole('tab', { name: 'Fabrik 2' }).dblclick();
+  await page.getByLabel('Name der Fabrik').fill('Bots');
+  await page.keyboard.press('Enter');
+  await page.reload();
+  await expect(factories.getByRole('tab', { name: 'Bots' })).toHaveAttribute('aria-selected', 'true');
+  await expect(bot).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { minersFor, minersOf, type MinerCount } from '../../core/logistics';
 import type { SolveResult } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -7,6 +8,7 @@ import { ItemName } from '../components/ItemName';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
+import { carrierUnit, useCarriers } from '../logistics';
 
 const th = 'px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-zinc-500';
 const td = 'px-4 py-1.5';
@@ -20,6 +22,10 @@ export function OverviewTab({ result }: { result: SolveResult }) {
   const targetIds = useStore((s) => s.plan.targets.map((x) => x.itemId).join('\n'));
   const toggleInput = useStore((s) => s.toggleInput);
   const addTarget = useStore((s) => s.addTarget);
+  const minerByItem = useStore((s) => s.plan.minerByItem);
+  const setMiner = useStore((s) => s.setMiner);
+  const carriers = useCarriers();
+  const logistics = data.logistics;
 
   const machines = useMemo(() => {
     const byMachine = new Map<string, { exact: number; built: number }>();
@@ -44,6 +50,19 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     [result],
   );
   const rawTotal = imported.reduce((s, b) => s + (itemOf(data, b.itemId).isRaw ? b.imported : 0), 0);
+  // Items marked as input come from outside, so they need no miners.
+  const mining = useMemo(() => {
+    if (!logistics) return new Map<string, MinerCount>();
+    return new Map(
+      imported
+        .filter((b) => !inputs.includes(b.itemId))
+        .flatMap((b) => {
+          const m = minersFor(logistics, { minerByItem }, b.itemId, b.imported);
+          return m ? [[b.itemId, m] as const] : [];
+        }),
+    );
+  }, [logistics, imported, inputs, minerByItem]);
+  const totalMiners = [...mining.values()].reduce((s, m) => s + Math.ceil(m.count - 1e-6), 0);
 
   return (
     <div className="space-y-4">
@@ -72,10 +91,11 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         </Card>
       )}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <div className={`grid grid-cols-2 gap-3 ${logistics ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
         <Stat label={t.buildings} value={f.num(totalBuilt)} />
         <Stat label={t.recipesUsed} value={f.num(result.runs.length)} />
         <Stat label={`${t.rawPerMin} ${t.perMinute}`} value={f.num(rawTotal)} />
+        {logistics && <Stat label={t.miners} value={f.num(totalMiners)} />}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
@@ -108,6 +128,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                 <th className={th}>{t.item}</th>
                 <th className={`${th} text-right`}>{t.perMinute}</th>
                 <th className={th}>{t.source}</th>
+                {logistics && <th className={th}>{t.miners}</th>}
               </tr>
             </thead>
             <tbody>
@@ -119,7 +140,10 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                     <td className={td}>
                       <ItemName item={item} />
                     </td>
-                    <td className={`${td} text-right tabular-nums`}>{f.num(b.imported)}</td>
+                    <td className={`${td} text-right tabular-nums`}>
+                      {f.num(b.imported)}
+                      <CarrierCount count={carriers(b.imported, item.isFluid)?.count} unit={carrierUnit(t, item.isFluid, carriers(b.imported, item.isFluid)?.count ?? 0)} />
+                    </td>
                     <td className={td}>
                       <div className="flex items-center gap-2">
                         {isInput ? (
@@ -140,11 +164,17 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                         )}
                       </div>
                     </td>
+                    {logistics && (
+                      <td className={td}>
+                        <MinerCell itemId={b.itemId} itemName={item.name} mined={mining.get(b.itemId)} onChange={setMiner} />
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody>
           </table>
+          {!logistics && <p className="border-t border-zinc-800/70 px-4 py-2 text-xs text-zinc-500">{t.logisticsMissing}</p>}
         </Card>
 
         <Card title={t.byproducts}>
@@ -192,6 +222,52 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3">
       <div className="text-xs uppercase tracking-wide text-zinc-500">{label}</div>
       <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
+    </div>
+  );
+}
+
+function CarrierCount({ count, unit }: { count?: number; unit: string }) {
+  const f = useFormat();
+  if (count === undefined) return null;
+  return (
+    <div className="text-xs text-zinc-500">
+      {f.num(count)} {unit}
+    </div>
+  );
+}
+
+interface MinerCellProps {
+  itemId: string;
+  itemName: string;
+  mined?: MinerCount;
+  onChange(itemId: string, minerId: string): void;
+}
+
+function MinerCell({ itemId, itemName, mined, onChange }: MinerCellProps) {
+  const t = useT();
+  const data = useData();
+  const f = useFormat();
+  if (!mined) return <span className="text-zinc-600">–</span>;
+  const options = minersOf(data.logistics!, itemId);
+  return (
+    <div className="flex items-center gap-2 whitespace-nowrap">
+      <span className="font-medium tabular-nums">{f.machines(mined.count)}</span>
+      {options.length > 1 ? (
+        <select
+          aria-label={`${t.minerFor} ${itemName}`}
+          className="max-w-40 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-xs"
+          value={mined.miner.id}
+          onChange={(e) => onChange(itemId, e.target.value)}
+        >
+          {options.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span className="text-xs text-zinc-400">{mined.miner.name}</span>
+      )}
     </div>
   );
 }

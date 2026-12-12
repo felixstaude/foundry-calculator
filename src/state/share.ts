@@ -9,6 +9,9 @@ const planSchema = z.object({
   tagMachine: z.record(z.string(), z.string()).default({}),
   recipeMachine: z.record(z.string(), z.string()).default({}),
   allowHandCrafting: z.boolean().default(false),
+  belt: z.string().optional(),
+  pipe: z.string().optional(),
+  minerByItem: z.record(z.string(), z.string()).optional(),
 });
 
 export const sharedStateSchema = z.object({

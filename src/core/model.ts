@@ -43,6 +43,28 @@ export interface Recipe {
   handOnly: boolean;
 }
 
+/** A belt or pipe tier. perMin is items (belts) or liters (pipes) per minute. */
+export interface Carrier {
+  id: string;
+  name: string;
+  perMin: number;
+}
+
+export interface Miner {
+  id: string;
+  name: string;
+  outputs: { itemId: ItemId; perMin: number }[];
+}
+
+/** Belts, pipes and miners, from the optional logistics.json. Lists are sorted slowest first. */
+export interface Logistics {
+  belts: Carrier[];
+  pipes: Carrier[];
+  miners: Miner[];
+  /** kW per machine or miner id. */
+  power: Record<string, number>;
+}
+
 export interface GameData {
   version: string;
   items: Map<ItemId, Item>;
@@ -54,6 +76,8 @@ export interface GameData {
   /** Recipes that output an item. */
   producers: Map<ItemId, RecipeId[]>;
   consumers: Map<ItemId, RecipeId[]>;
+  /** Missing when the data repo has no valid logistics.json for this version. */
+  logistics?: Logistics;
 }
 
 export const HAND_TAG = 'character';

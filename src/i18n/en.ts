@@ -30,6 +30,8 @@ export const en = {
   machineTier: 'Machine tier for',
   allowHandCrafting: 'Allow hand crafting',
   noMachineChoices: 'No crafting category has more than one machine.',
+  beltTier: 'Belt',
+  pipeTier: 'Pipe',
 
   // Item picker
   searchItems: 'Search items',
@@ -69,6 +71,13 @@ export const en = {
   warnUnknown: 'Unknown item "{item}" in this game version.',
   machineType: 'Machine',
   count: 'Count',
+  miners: 'Miners',
+  minerFor: 'Miner for',
+  logisticsMissing: 'Belt and miner data is not available for this game version yet.',
+  belt: 'belt',
+  belts: 'belts',
+  pipe: 'pipe',
+  pipes: 'pipes',
 
   // Production
   recipe: 'Recipe',

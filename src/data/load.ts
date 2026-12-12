@@ -8,6 +8,8 @@ export interface RawGameFiles {
   recipes: unknown;
   machines: unknown;
   tags: unknown;
+  /** Optional; undefined when the version has no logistics.json. */
+  logistics?: unknown;
 }
 
 async function getJson(path: string): Promise<unknown> {
@@ -16,15 +18,25 @@ async function getJson(path: string): Promise<unknown> {
   return res.json();
 }
 
+/** Optional file: any failure (404, network, bad JSON) means "not available". */
+async function getOptionalJson(path: string): Promise<unknown> {
+  try {
+    return await getJson(path);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function loadIndex(): Promise<IndexFile> {
   return indexFileSchema.parse(await getJson('index.json'));
 }
 
 export async function loadVersionFiles(version: string): Promise<RawGameFiles> {
-  const [recipes, machines, tags] = await Promise.all([
+  const [recipes, machines, tags, logistics] = await Promise.all([
     getJson(`${version}/recipes_clean.json`),
     getJson(`${version}/machines.json`),
     getJson(`${version}/tags.json`),
+    getOptionalJson(`${version}/logistics.json`),
   ]);
-  return { version, recipes, machines, tags };
+  return { version, recipes, machines, tags, logistics };
 }

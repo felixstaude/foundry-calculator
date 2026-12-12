@@ -1,10 +1,12 @@
 import { useMemo } from 'react';
+import { selectedBelt, selectedPipe } from '../../core/logistics';
 import { defaultMachineForTag } from '../../core/machines';
-import { HAND_TAG } from '../../core/model';
+import { HAND_TAG, type Carrier } from '../../core/model';
 import { useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Section } from '../components/Section';
 import { useData } from '../context';
+import { useFormat } from '../format';
 
 export function MachinesPanel() {
   const t = useT();
@@ -12,6 +14,9 @@ export function MachinesPanel() {
   const plan = useStore((s) => s.plan);
   const setTagMachine = useStore((s) => s.setTagMachine);
   const setAllowHandCrafting = useStore((s) => s.setAllowHandCrafting);
+  const setBelt = useStore((s) => s.setBelt);
+  const setPipe = useStore((s) => s.setPipe);
+  const logistics = data.logistics;
 
   const tags = useMemo(
     () =>
@@ -43,6 +48,12 @@ export function MachinesPanel() {
             </select>
           </label>
         ))}
+        {logistics && (
+          <>
+            <CarrierSelect label={t.beltTier} list={logistics.belts} value={selectedBelt(logistics, plan)} onChange={setBelt} />
+            <CarrierSelect label={t.pipeTier} list={logistics.pipes} value={selectedPipe(logistics, plan)} onChange={setPipe} />
+          </>
+        )}
       </div>
       <label className="mt-3 flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
         <input
@@ -54,5 +65,28 @@ export function MachinesPanel() {
         {t.allowHandCrafting}
       </label>
     </Section>
+  );
+}
+
+function CarrierSelect(props: { label: string; list: Carrier[]; value?: Carrier; onChange(id: string): void }) {
+  const { label, list, value, onChange } = props;
+  const f = useFormat();
+  if (list.length === 0) return null;
+  return (
+    <label className="flex items-center justify-between gap-2 text-sm">
+      <span className="truncate text-zinc-300">{label}</span>
+      <select
+        aria-label={label}
+        className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-sm"
+        value={value?.id}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {list.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} ({f.num(c.perMin)}/min)
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

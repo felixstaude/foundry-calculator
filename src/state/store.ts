@@ -33,6 +33,9 @@ export interface AppState {
   setTagMachine(tag: string, machineId: string): void;
   setRecipeMachine(recipeId: string, machineId: string | undefined): void;
   setAllowHandCrafting(allow: boolean): void;
+  setBelt(beltId: string): void;
+  setPipe(pipeId: string): void;
+  setMiner(itemId: string, minerId: string): void;
   reset(): void;
 }
 
@@ -78,6 +81,10 @@ export const useStore = create<AppState>()(
           return { plan: { ...s.plan, recipeMachine } };
         }),
       setAllowHandCrafting: (allowHandCrafting) => set((s) => ({ plan: { ...s.plan, allowHandCrafting } })),
+      setBelt: (belt) => set((s) => ({ plan: { ...s.plan, belt } })),
+      setPipe: (pipe) => set((s) => ({ plan: { ...s.plan, pipe } })),
+      setMiner: (itemId, minerId) =>
+        set((s) => ({ plan: { ...s.plan, minerByItem: { ...s.plan.minerByItem, [itemId]: minerId } } })),
       reset: () => set({ plan: emptyPlan() }),
     }),
     {

@@ -26,6 +26,7 @@ import type { LayoutInput, Point } from '../worker/layout';
 import { ItemIcon } from './components/ItemIcon';
 import { itemOf } from './context';
 import { useFormat } from './format';
+import { useCarriers } from './logistics';
 
 export interface GraphViewProps {
   data: GameData;
@@ -121,8 +122,17 @@ const FlowEdgeView = memo(function FlowEdgeView(props: EdgeProps<FlowEdgeType>) 
 const nodeTypes = { recipe: RecipeCard, item: ItemCard };
 const edgeTypes = { flow: FlowEdgeView };
 
+type Carriers = ReturnType<typeof useCarriers>;
+
 /** Builds React Flow nodes and edges (without positions) and the matching ELK input. */
-function toView(data: GameData, result: SolveResult, t: Messages, rate: (n: number) => string, mult: (n: number) => string) {
+function toView(
+  data: GameData,
+  result: SolveResult,
+  t: Messages,
+  rate: (n: number) => string,
+  mult: (n: number) => string,
+  carriers: Carriers,
+) {
   const graph = buildFlowGraph(data, result);
   const missing = new Set(result.warnings.flatMap((w) => (w.kind === 'imported-intermediate' ? [w.itemId] : [])));
   const caption = (n: Extract<FlowNode, { itemId: string }>) => {
@@ -162,13 +172,15 @@ function toView(data: GameData, result: SolveResult, t: Messages, rate: (n: numb
   const edges: FlowEdgeType[] = graph.edges.map((e) => {
     const item = itemOf(data, e.itemId);
     const kind = kinds.get(e.target) === 'target' ? 'target' : item.isFluid ? 'fluid' : 'item';
+    const c = carriers(e.perMin, item.isFluid);
+    const via = c ? ` · ${mult(c.count)} × ${c.carrier.name}` : '';
     return {
       id: e.id,
       source: e.source,
       target: e.target,
       type: 'flow',
       markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLORS[kind], width: 14, height: 14 },
-      data: { label: `${item.name} ${rate(e.perMin)}${t.perMinute}`, kind, points: [] },
+      data: { label: `${item.name} ${rate(e.perMin)}${t.perMinute}${via}`, kind, points: [] },
     };
   });
 
@@ -198,6 +210,7 @@ function FitOnChange({ token }: { token: unknown }) {
 export function GraphView({ data, result }: GraphViewProps) {
   const t = useT();
   const f = useFormat();
+  const carriers = useCarriers();
   const view = useMemo(() => {
     const compact = new Intl.NumberFormat(f.lang === 'de' ? 'de-DE' : 'en-US', {
       notation: 'compact',
@@ -205,8 +218,8 @@ export function GraphView({ data, result }: GraphViewProps) {
     });
     const rate = (n: number) => (n >= 10000 ? compact.format(n) : f.num(n));
     const mult = (n: number) => f.num(n);
-    return toView(data, result, t, rate, mult);
-  }, [data, result, t, f]);
+    return toView(data, result, t, rate, mult, carriers);
+  }, [data, result, t, f, carriers]);
 
   const [shown, setShown] = useState<{ nodes: (RecipeNode | ItemNode)[]; edges: FlowEdgeType[] }>();
   const [error, setError] = useState<string>();

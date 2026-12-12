@@ -1,0 +1,45 @@
+import type { Carrier, ItemId, Logistics, Miner } from './model';
+import type { Plan } from './plan';
+
+type Selection = Pick<Plan, 'belt' | 'pipe' | 'minerByItem'>;
+
+/** The chosen tier, or the fastest when nothing (or an unknown id) is chosen. Lists are sorted slowest first. */
+const pick = (list: Carrier[], id: string | undefined) => list.find((c) => c.id === id) ?? list.at(-1);
+
+export const selectedBelt = (l: Logistics, plan: Selection) => pick(l.belts, plan.belt);
+export const selectedPipe = (l: Logistics, plan: Selection) => pick(l.pipes, plan.pipe);
+
+/** Belts for solids, pipes for fluids. Fractional, so the UI can show exact and rounded-up counts. */
+export function carriersNeeded(
+  l: Logistics,
+  plan: Selection,
+  perMin: number,
+  isFluid: boolean,
+): { count: number; carrier: Carrier } | undefined {
+  const carrier = isFluid ? selectedPipe(l, plan) : selectedBelt(l, plan);
+  return carrier && { count: perMin / carrier.perMin, carrier };
+}
+
+const outputOf = (miner: Miner, itemId: ItemId) => miner.outputs.find((o) => o.itemId === itemId)?.perMin ?? 0;
+
+/** Miners that output an item, fastest first. */
+export function minersOf(l: Logistics, itemId: ItemId): Miner[] {
+  return l.miners.filter((m) => outputOf(m, itemId) > 0).sort((a, b) => outputOf(b, itemId) - outputOf(a, itemId));
+}
+
+export interface MinerCount {
+  miner: Miner;
+  count: number;
+}
+
+/** Miners needed for a rate of a raw item, using the chosen miner or the fastest one. */
+export function minersFor(
+  l: Logistics,
+  plan: Selection,
+  itemId: ItemId,
+  perMin: number,
+): MinerCount | undefined {
+  const options = minersOf(l, itemId);
+  const miner = options.find((m) => m.id === plan.minerByItem?.[itemId]) ?? options[0];
+  return miner && { miner, count: perMin / outputOf(miner, itemId) };
+}

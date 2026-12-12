@@ -1,5 +1,14 @@
-import { HAND_TAG, type GameData, type Item, type Machine, type Recipe, type RecipeIO } from '../core/model';
 import {
+  HAND_TAG,
+  type GameData,
+  type Item,
+  type Logistics,
+  type Machine,
+  type Recipe,
+  type RecipeIO,
+} from '../core/model';
+import {
+  logisticsFileSchema,
   machinesFileSchema,
   recipesFileSchema,
   tagsFileSchema,
@@ -28,6 +37,7 @@ export function normalizeGameData(
   rawRecipes: unknown,
   rawMachines: unknown,
   rawTags: unknown,
+  rawLogistics?: unknown,
 ): GameData {
   const recipesFile: RecipesFile = recipesFileSchema.parse(rawRecipes);
   const machinesFile: MachinesFile = machinesFileSchema.parse(rawMachines);
@@ -103,7 +113,26 @@ export function normalizeGameData(
     });
   }
 
-  return { version, items, recipes, machines, machinesByTag, tagNames, producers, consumers };
+  const logistics = normalizeLogistics(rawLogistics);
+  return { version, items, recipes, machines, machinesByTag, tagNames, producers, consumers, logistics };
+}
+
+/** Invalid logistics data must not break the calculator, so it is dropped instead of thrown. */
+export function normalizeLogistics(raw: unknown): Logistics | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = logisticsFileSchema.safeParse(raw);
+  if (!parsed.success) {
+    console.warn('logistics.json ignored:', parsed.error.message);
+    return undefined;
+  }
+  const { belts, pipes, miners, power } = parsed.data;
+  const bySpeed = <T extends { perMin: number }>(list: T[]) => list.sort((a, b) => a.perMin - b.perMin);
+  return {
+    belts: bySpeed(belts.map((b) => ({ id: b.id, name: b.name, perMin: b.itemsPerMinute }))),
+    pipes: bySpeed(pipes.map((p) => ({ id: p.id, name: p.name, perMin: p.litersPerMinute }))),
+    miners: miners.map((m) => ({ ...m, outputs: m.outputs.map((o) => ({ itemId: o.itemId, perMin: o.perMinute })) })),
+    power,
+  };
 }
 
 const QUALIFIER = /\s*\([^)]*\)$/;

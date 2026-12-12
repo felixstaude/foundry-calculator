@@ -17,6 +17,11 @@ export interface Plan {
   /** Machine chosen for one recipe, overrides tagMachine. */
   recipeMachine: Record<RecipeId, MachineId>;
   allowHandCrafting: boolean;
+  /** Belt and pipe tier ids for carrier counts. Default: fastest. */
+  belt?: string;
+  pipe?: string;
+  /** Miner chosen per raw item. Default: fastest miner that outputs it. */
+  minerByItem?: Record<ItemId, string>;
 }
 
 export const emptyPlan = (): Plan => ({

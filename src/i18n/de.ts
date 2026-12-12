@@ -30,6 +30,8 @@ export const de: typeof en = {
   machineTier: 'Maschinenstufe für',
   allowHandCrafting: 'Hand-Crafting erlauben',
   noMachineChoices: 'Keine Kategorie hat mehr als eine Maschine.',
+  beltTier: 'Förderband',
+  pipeTier: 'Rohr',
 
   searchItems: 'Gegenstände suchen',
   noMatches: 'Keine Treffer',
@@ -65,6 +67,13 @@ export const de: typeof en = {
   warnUnknown: 'Unbekannter Gegenstand „{item}“ in dieser Spielversion.',
   machineType: 'Maschine',
   count: 'Anzahl',
+  miners: 'Miner',
+  minerFor: 'Miner für',
+  logisticsMissing: 'Für diese Spielversion gibt es noch keine Daten zu Bändern und Minern.',
+  belt: 'Band',
+  belts: 'Bänder',
+  pipe: 'Rohr',
+  pipes: 'Rohre',
 
   recipe: 'Rezept',
   machine: 'Maschine',

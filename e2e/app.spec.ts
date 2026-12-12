@@ -4,10 +4,14 @@ import { expect, test, type Page } from '@playwright/test';
 const VERSION = 'v0.6.0.26518';
 const fixture = (f: string) => readFileSync(new URL(`../test/fixtures/${f}`, import.meta.url), 'utf8');
 
-/** Serves the data repo from the test fixtures so the test needs no network. */
-async function mockData(page: Page) {
+/** Serves the data repo from the test fixtures so the test needs no network. logistics.json is 404 unless given. */
+async function mockData(page: Page, logistics?: object) {
+  await page.unrouteAll();
   await page.route('**/foundry-recipe-data/**', (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/logistics.json')) {
+      return logistics ? route.fulfill({ json: logistics }) : route.fulfill({ status: 404, body: 'Not found' });
+    }
     const body = path.endsWith('/index.json')
       ? JSON.stringify({ latest: VERSION, versions: [{ version: VERSION, title: 'Update 4' }] })
       : fixture(path.split('/').pop()!);
@@ -40,6 +44,9 @@ test('add a target and see machines, resources and the graph', async ({ page }) 
   await page.getByRole('tab', { name: 'Graph' }).click();
   await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15000 });
 
+  await page.getByRole('tab', { name: 'Übersicht' }).click();
+  await expect(page.getByText('noch keine Daten zu Bändern und Minern')).toBeVisible();
+
   expect(errors).toEqual([]);
 });
 
@@ -57,4 +64,50 @@ test('a shared link restores the plan', async ({ page }) => {
   await page.evaluate(() => localStorage.clear());
   await page.goto(url);
   await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+});
+
+// Test values only, not game data.
+const testLogistics = {
+  belts: [
+    { id: 'belt_a', name: 'Test Belt A', itemsPerMinute: 120 },
+    { id: 'belt_b', name: 'Test Belt B', itemsPerMinute: 240 },
+  ],
+  pipes: [{ id: 'pipe', name: 'Test Pipe', litersPerMinute: 1800 }],
+  miners: [
+    { id: 'miner_x', name: 'Test Miner X', outputs: [{ itemId: '_base_molten_te', perMinute: 360 }] },
+    {
+      id: 'miner_y',
+      name: 'Test Miner Y',
+      outputs: [
+        { itemId: '_base_molten_te', perMinute: 180 },
+        { itemId: '_base_molten_xf', perMinute: 450 },
+      ],
+    },
+  ],
+};
+
+test('shows belts and miners when logistics data exists', async ({ page }) => {
+  await mockData(page, testLogistics);
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.keyboard.press('Enter');
+
+  // 720 Molten Technum/min: 2 × Miner X (fastest), 4 × Miner Y when chosen.
+  const technum = page.getByRole('row', { name: /Molten Technum/ });
+  const minerSelect = page.getByLabel('Miner für Molten Technum');
+  await expect(minerSelect).toHaveValue('miner_x');
+  const minerCount = technum.getByRole('cell').last().locator('span').first();
+  await expect(minerCount).toHaveText('2');
+  await expect(technum).toContainText('0,4 Rohre');
+  await minerSelect.selectOption('miner_y');
+  await expect(minerCount).toHaveText('4');
+  await expect(page.getByRole('row', { name: /Molten Xenoferrite/ })).toContainText('Test Miner Y');
+
+  await page.getByRole('tab', { name: 'Produktion' }).click();
+  await expect(page.getByText('1 Band').first()).toBeVisible();
+  await page.getByLabel('Förderband').selectOption('belt_a');
+  await expect(page.getByText('2 Bänder').first()).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Graph' }).click();
+  await expect(page.getByText('Technum Rods 240/min · 2 × Test Belt A')).toBeVisible({ timeout: 15000 });
 });

@@ -17,7 +17,7 @@ import {
 import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
 import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex';
 
 export interface AppState {
   /** Selected game data version, e.g. "v0.6.0.26518". Undefined = latest. */

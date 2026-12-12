@@ -4,7 +4,7 @@ import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Badge } from '../components/Badge';
-import { ItemName } from '../components/ItemName';
+import { ItemLink } from '../components/ItemLink';
 import { LimitInput } from '../components/LimitInput';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
@@ -124,7 +124,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
           <ul className="flex flex-wrap gap-x-6 gap-y-1 px-4 py-2 text-sm" aria-label={t.maximized}>
             {achieved.map((b) => (
               <li key={b.itemId} className="flex items-center gap-2">
-                <ItemName item={itemOf(data, b.itemId)} />
+                <ItemLink item={itemOf(data, b.itemId)} />
                 <span className="font-semibold tabular-nums">
                   {f.num(b.target)} {t.perMinute}
                 </span>
@@ -189,7 +189,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                   return (
                     <tr key={b.itemId} className="group border-t border-zinc-800/70">
                       <td className={td}>
-                        <ItemName item={item} />
+                        <ItemLink item={item} />
                       </td>
                       <td className={`${td} text-right tabular-nums`}>
                         {f.num(b.imported)}
@@ -249,7 +249,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                   return (
                     <tr key={b.itemId} className="group border-t border-zinc-800/70 first:border-t-0">
                       <td className={td}>
-                        <ItemName item={item} />
+                        <ItemLink item={item} />
                       </td>
                       <td className={`${td} text-right tabular-nums`}>
                         {f.num(b.surplus)} {t.perMinute}

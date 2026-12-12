@@ -6,6 +6,7 @@ import {
   EdgeLabelRenderer,
   Handle,
   MarkerType,
+  Panel,
   Position,
   ReactFlow,
   getBezierPath,
@@ -21,11 +22,13 @@ import { buildFlowGraph, type FlowNode } from '../core/graph';
 import { HAND_TAG, type GameData, type Item } from '../core/model';
 import type { SolveResult } from '../core/solver';
 import { useT, type Messages } from '../i18n';
+import { useUi } from '../state/ui';
 import { getSolverClient } from '../worker/client';
 import type { LayoutInput, Point } from '../worker/layout';
 import { ItemIcon } from './components/ItemIcon';
 import { itemOf } from './context';
 import { useFormat } from './format';
+import { PngExportButton } from './export/PngExportButton';
 import { useCarriers } from './logistics';
 
 export interface GraphViewProps {
@@ -50,7 +53,7 @@ const RecipeCard = memo(function RecipeCard({ data }: NodeProps<RecipeNode>) {
   return (
     <div
       title={`${data.title}\n${data.machine}`}
-      className="flex h-full items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 shadow-sm"
+      className="flex h-full cursor-pointer items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 shadow-sm hover:border-zinc-500"
     >
       <Handle type="target" position={Position.Left} isConnectable={false} className={hidden} />
       <ItemIcon item={data.item} size="md" />
@@ -73,7 +76,7 @@ const ItemCard = memo(function ItemCard({ data }: NodeProps<ItemNode>) {
   return (
     <div
       title={`${data.caption}: ${data.item.name} ${data.rate}`}
-      className={`flex h-full items-center gap-2 rounded-full border px-3 ${ITEM_STYLES[data.kind]}`}
+      className={`flex h-full cursor-pointer items-center gap-2 rounded-full border px-3 hover:brightness-125 ${ITEM_STYLES[data.kind]}`}
     >
       {data.kind !== 'import' && <Handle type="target" position={Position.Left} isConnectable={false} className={hidden} />}
       <ItemIcon item={data.item} />
@@ -223,6 +226,9 @@ export function GraphView({ data, result }: GraphViewProps) {
 
   const [shown, setShown] = useState<{ nodes: (RecipeNode | ItemNode)[]; edges: FlowEdgeType[] }>();
   const [error, setError] = useState<string>();
+  // The PNG export needs every node in the DOM, not only the visible ones.
+  const [renderAll, setRenderAll] = useState(false);
+  const openItem = useUi((s) => s.openItem);
 
   useEffect(() => {
     let current = true;
@@ -258,7 +264,8 @@ export function GraphView({ data, result }: GraphViewProps) {
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
-      onlyRenderVisibleElements
+      onlyRenderVisibleElements={!renderAll}
+      onNodeClick={(_, node) => openItem(node.data.item.id)}
       minZoom={0.05}
       maxZoom={2}
       fitView
@@ -268,6 +275,9 @@ export function GraphView({ data, result }: GraphViewProps) {
       <Background color="#27272a" gap={24} />
       <Controls showInteractive={false} />
       <FitOnChange token={shown} />
+      <Panel position="top-right">
+        <PngExportButton onRenderAll={setRenderAll} />
+      </Panel>
     </ReactFlow>
   );
 }

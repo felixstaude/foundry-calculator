@@ -4,7 +4,7 @@ import { targetProducer } from '../../core/targets';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { IconButton } from '../components/IconButton';
-import { ItemName } from '../components/ItemName';
+import { ItemLink } from '../components/ItemLink';
 import { ItemPicker } from '../components/ItemPicker';
 import { RateInput } from '../components/RateInput';
 import { Section } from '../components/Section';
@@ -33,7 +33,7 @@ export function TargetsPanel() {
             return (
               <li key={target.itemId}>
                 <div className="flex items-center gap-2">
-                  <ItemName item={item} className={`flex-1 text-sm ${data.items.has(item.id) ? '' : 'text-red-400'}`} />
+                  <ItemLink item={item} className={`flex-1 text-sm ${data.items.has(item.id) ? '' : 'text-red-400'}`} />
                   <RateInput
                     label={`${machines ? t.machineCountLabel : t.rateLabel}: ${item.name}`}
                     value={target.rate}

@@ -1,0 +1,59 @@
+/** Normalized, game-version-independent data model used by the solver and the UI. */
+
+export type ItemId = string;
+export type RecipeId = string;
+export type MachineId = string;
+export type Tag = string;
+
+export interface Item {
+  id: ItemId;
+  name: string;
+  isFluid: boolean;
+  /** True when no recipe produces this item (ore, water, air ...). */
+  isRaw: boolean;
+}
+
+export interface Machine {
+  /** Unique key, e.g. "assembler@1.5". */
+  id: MachineId;
+  /** Building identifier from the game, e.g. "_base_assembler_ii". */
+  gameId: string;
+  name: string;
+  tags: Tag[];
+  speed: number;
+}
+
+export interface RecipeIO {
+  itemId: ItemId;
+  /** Amount per craft. For chance outputs this is already the expected value. */
+  amount: number;
+  /** Original amount and chance, kept for display. */
+  baseAmount: number;
+  chance: number;
+}
+
+export interface Recipe {
+  id: RecipeId;
+  name: string;
+  timeMs: number;
+  inputs: RecipeIO[];
+  outputs: RecipeIO[];
+  tags: Tag[];
+  /** Only craftable by hand (tag "character"). */
+  handOnly: boolean;
+}
+
+export interface GameData {
+  version: string;
+  items: Map<ItemId, Item>;
+  recipes: Map<RecipeId, Recipe>;
+  machines: Map<MachineId, Machine>;
+  /** Machines per tag, sorted by speed ascending. */
+  machinesByTag: Map<Tag, Machine[]>;
+  tagNames: Map<Tag, string>;
+  /** Recipes that output an item. */
+  producers: Map<ItemId, RecipeId[]>;
+  consumers: Map<ItemId, RecipeId[]>;
+}
+
+export const HAND_TAG = 'character';

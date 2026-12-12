@@ -5,7 +5,7 @@ import { useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Badge } from '../components/Badge';
 import { ItemIcon } from '../components/ItemIcon';
-import { ItemName } from '../components/ItemName';
+import { ItemLink } from '../components/ItemLink';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
@@ -89,7 +89,7 @@ const ItemRecipes = memo(function ItemRecipes({ item, recipes, active, disabled 
   const data = useData();
   const toggleRecipe = useStore((s) => s.toggleRecipe);
   return (
-    <Card title={<ItemName item={item} />}>
+    <Card title={<ItemLink item={item} />}>
       <ul className="divide-y divide-zinc-800/70">
         {recipes.map((r) => (
           <li key={r.id}>
@@ -142,8 +142,10 @@ function IOList({ list }: { list: RecipeIO[] }) {
         return (
           <span key={io.itemId} className="inline-flex items-center gap-1" title={item.name}>
             <span className="tabular-nums">{f.num(io.baseAmount)}×</span>
-            <ItemIcon item={item} />
-            <span>{item.name}</span>
+            <ItemLink item={item} className="gap-1 hover:underline">
+              <ItemIcon item={item} />
+              <span>{item.name}</span>
+            </ItemLink>
             {io.chance < 1 && <span className="text-zinc-500">({f.num(io.chance * 100)} %)</span>}
           </span>
         );

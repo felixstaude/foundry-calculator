@@ -5,6 +5,7 @@ import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { FlowList } from '../components/FlowList';
 import { ItemIcon } from '../components/ItemIcon';
+import { ItemLink } from '../components/ItemLink';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
@@ -57,7 +58,9 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
         <div className="flex items-center gap-2">
           <ItemIcon item={main} size="md" />
           <div className="min-w-0">
-            <div className="font-medium">{recipe.name}</div>
+            <ItemLink item={main} className="font-medium">
+              {recipe.name}
+            </ItemLink>
             {alternatives.map((a) => (
               <button
                 key={a.item.id}

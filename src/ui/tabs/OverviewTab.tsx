@@ -4,7 +4,7 @@ import type { SolveResult } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Badge } from '../components/Badge';
-import { ItemName } from '../components/ItemName';
+import { ItemLink } from '../components/ItemLink';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
@@ -138,7 +138,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                 return (
                   <tr key={b.itemId} className="group border-t border-zinc-800/70">
                     <td className={td}>
-                      <ItemName item={item} />
+                      <ItemLink item={item} />
                     </td>
                     <td className={`${td} text-right tabular-nums`}>
                       {f.num(b.imported)}
@@ -189,7 +189,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                   return (
                     <tr key={b.itemId} className="group border-t border-zinc-800/70 first:border-t-0">
                       <td className={td}>
-                        <ItemName item={item} />
+                        <ItemLink item={item} />
                       </td>
                       <td className={`${td} text-right tabular-nums`}>
                         {f.num(b.surplus)} {t.perMinute}

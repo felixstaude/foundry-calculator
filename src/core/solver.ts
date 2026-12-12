@@ -1,6 +1,7 @@
 import type { GameData, ItemId, Machine, Recipe, RecipeId } from './model';
 import type { Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
+import { targetProducer, targetRates } from './targets';
 
 /** Minimal interface of the HiGHS one-shot API, so the core stays independent of the wasm loader. */
 export interface LpSolver {
@@ -38,7 +39,13 @@ export interface ItemBalance {
 
 export type Warning =
   | { kind: 'imported-intermediate'; itemId: ItemId; perMin: number }
-  | { kind: 'unknown-item'; itemId: ItemId };
+  | { kind: 'unknown-item'; itemId: ItemId }
+  /** A machine-count target whose item has no enabled, buildable recipe. */
+  | { kind: 'no-producer'; itemId: ItemId }
+  /** The plan needs more of an item than its limit allows. */
+  | { kind: 'limit-exceeded'; itemId: ItemId; perMin: number; limit: number }
+  /** Maximize mode without a limit that bounds the targets: solved with factor 1. */
+  | { kind: 'unbounded' };
 
 export interface SolveResult {
   status: 'optimal' | 'empty' | 'failed';
@@ -46,6 +53,8 @@ export interface SolveResult {
   runs: RecipeRun[];
   items: ItemBalance[];
   warnings: Warning[];
+  /** Maximize mode: the factor applied to every target rate (achieved rate = factor × rate). */
+  factor?: number;
 }
 
 /** Objective weights. Small recipe cost breaks ties toward fewer crafts; imports of producible items are a last resort. */
@@ -56,6 +65,8 @@ export const COSTS = {
   rawFluid: 1e-2,
   userInput: 0,
   intermediateImport: 1e5,
+  /** Supply above a user limit. Above every other cost, so limits only break when nothing else works. */
+  limitExceeded: 1e6,
 };
 
 const EPS = 1e-9;
@@ -66,19 +77,28 @@ interface Problem {
   itemIds: ItemId[];
 }
 
+export interface BuildOptions {
+  /** Item rates to produce (default: the plan's targets). In maximize mode these are ratios. */
+  rates?: Map<ItemId, number>;
+  /** Maximize a factor k on the rates under hard limits, instead of meeting the rates at minimum cost. */
+  maximize?: boolean;
+}
+
 /**
  * strict: a producible item may only be imported when no enabled recipe makes it. Otherwise the
  * solver could import a finished target instead of the one missing ingredient, since every
  * intermediate import costs the same. The relaxed problem is a fallback for loops that cannot
  * run without an outside source.
+ *
+ * Limits bound the import column s. In the normal problem an extra, very expensive column e may
+ * supply more, so a plan that needs more than a limit still solves and reports which limit broke.
  */
-export function buildProblem(data: GameData, plan: Plan, strict = true): Problem {
+export function buildProblem(data: GameData, plan: Plan, strict = true, options: BuildOptions = {}): Problem {
+  const { maximize = false } = options;
   const disabled = new Set(plan.disabledRecipes);
   const inputs = new Set(plan.inputs);
-  const targets = new Map<ItemId, number>();
-  for (const t of plan.targets) {
-    if (t.rate > 0) targets.set(t.itemId, (targets.get(t.itemId) ?? 0) + t.rate);
-  }
+  const targets = options.rates ?? targetRates(data, plan);
+  const limits = activeLimits(data, plan);
 
   const recipes: Problem['recipes'] = [];
   for (const recipe of data.recipes.values()) {
@@ -100,8 +120,10 @@ export function buildProblem(data: GameData, plan: Plan, strict = true): Problem
   }
 
   const obj: string[] = [];
-  for (const { col } of recipes) obj.push(term(COSTS.recipe, col));
+  if (maximize) obj.push(term(1, 'k'));
+  else for (const { col } of recipes) obj.push(term(COSTS.recipe, col));
   const cons: string[] = [];
+  const bounds: string[] = [];
   itemIds.forEach((id, i) => {
     const item = data.items.get(id)!;
     const importCost = inputs.has(id)
@@ -112,16 +134,55 @@ export function buildProblem(data: GameData, plan: Plan, strict = true): Problem
           : COSTS.rawSolid
         : COSTS.intermediateImport;
     const canImport = !strict || importCost !== COSTS.intermediateImport || !producible.has(id);
-    if (canImport) obj.push(term(importCost, `s${i}`));
-    obj.push(term(COSTS.surplus, `w${i}`));
+    const limit = canImport ? limits.get(id) : undefined;
     const lhs = [...rows[i]].map(([col, c]) => term(c, col));
-    if (canImport) lhs.push(term(1, `s${i}`));
+    if (canImport) {
+      lhs.push(term(1, `s${i}`));
+      if (!maximize) obj.push(term(importCost, `s${i}`));
+      if (limit !== undefined) {
+        bounds.push(` s${i} <= ${fmt(limit)}`);
+        if (!maximize) {
+          lhs.push(term(1, `e${i}`));
+          obj.push(term(COSTS.limitExceeded, `e${i}`));
+        }
+      }
+    }
+    if (!maximize) obj.push(term(COSTS.surplus, `w${i}`));
     lhs.push(term(-1, `w${i}`));
-    cons.push(` c${i}: ${lhs.join('\n ')} = ${fmt(targets.get(id) ?? 0)}`);
+    const rate = targets.get(id) ?? 0;
+    if (maximize && rate > 0) cons.push(` c${i}: ${[...lhs, term(-rate, 'k')].join('\n ')} = 0`);
+    else cons.push(` c${i}: ${lhs.join('\n ')} = ${fmt(maximize ? 0 : rate)}`);
   });
 
-  const lp = ['Minimize', ` obj: ${obj.join('\n ')}`, 'Subject To', ...cons, 'End'].join('\n');
+  const lp = [
+    maximize ? 'Maximize' : 'Minimize',
+    ` obj: ${obj.join('\n ')}`,
+    'Subject To',
+    ...cons,
+    ...(bounds.length ? ['Bounds', ...bounds] : []),
+    'End',
+  ].join('\n');
   return { lp, recipes, itemIds };
+}
+
+/** Limits on known items with a finite, non-negative value. */
+function activeLimits(data: GameData, plan: Plan): Map<ItemId, number> {
+  return new Map(
+    Object.entries(plan.limits ?? {}).filter(([id, v]) => data.items.has(id) && Number.isFinite(v) && v >= 0),
+  );
+}
+
+/**
+ * Maximize mode: the largest k such that k × every target rate fits the limits.
+ * Undefined when nothing bounds k (no limit on anything the plan uses).
+ */
+function maxFactor(highs: LpSolver, data: GameData, plan: Plan, rates: Map<ItemId, number>): number | undefined {
+  if (activeLimits(data, plan).size === 0) return undefined;
+  const problem = buildProblem(data, plan, true, { rates, maximize: true });
+  const solution = highs.solve(problem.lp, { output_flag: false });
+  if (solution.Status !== 'Optimal') return undefined;
+  const k = solution.Columns.k?.Primal ?? 0;
+  return Math.abs(k) < EPS ? 0 : k;
 }
 
 export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveResult {
@@ -129,16 +190,35 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
   for (const t of plan.targets) {
     if (!data.items.has(t.itemId)) warnings.push({ kind: 'unknown-item', itemId: t.itemId });
   }
-  if (!plan.targets.some((t) => t.rate > 0 && data.items.has(t.itemId))) {
+  for (const t of plan.targets) {
+    if (t.unit === 'machines' && t.rate > 0 && data.items.has(t.itemId) && !targetProducer(data, plan, t.itemId)) {
+      warnings.push({ kind: 'no-producer', itemId: t.itemId });
+    }
+  }
+  const baseRates = targetRates(data, plan);
+  for (const id of baseRates.keys()) if (!data.items.has(id)) baseRates.delete(id);
+  if (baseRates.size === 0) {
     return { status: 'empty', runs: [], items: [], warnings };
   }
 
-  let problem = buildProblem(data, plan);
+  let rates = baseRates;
+  let factor: number | undefined;
+  let problem: Problem;
   let solution: ReturnType<LpSolver['solve']>;
   try {
+    if (plan.mode === 'maximize') {
+      factor = maxFactor(highs, data, plan, baseRates);
+      if (factor === undefined) {
+        warnings.push({ kind: 'unbounded' });
+        factor = 1;
+      }
+      const k = factor;
+      rates = new Map([...baseRates].map(([id, r]) => [id, r * k]));
+    }
+    problem = buildProblem(data, plan, true, { rates });
     solution = highs.solve(problem.lp, { output_flag: false });
     if (solution.Status !== 'Optimal') {
-      problem = buildProblem(data, plan, false);
+      problem = buildProblem(data, plan, false, { rates });
       solution = highs.solve(problem.lp, { output_flag: false });
     }
   } catch (e) {
@@ -171,26 +251,29 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
     for (const f of run.inputs) add(consumed, f.itemId, f.perMin);
   }
 
-  const targetMap = new Map<ItemId, number>();
-  for (const t of plan.targets) if (t.rate > 0) add(targetMap, t.itemId, t.rate);
-
+  const limits = activeLimits(data, plan);
   const items: ItemBalance[] = [];
   problem.itemIds.forEach((id, i) => {
-    const imported = value(`s${i}`);
+    const overLimit = value(`e${i}`);
+    const imported = value(`s${i}`) + overLimit;
     const surplus = value(`w${i}`);
     const p = produced.get(id) ?? 0;
     const c = consumed.get(id) ?? 0;
-    const target = targetMap.get(id) ?? 0;
+    const target = rates.get(id) ?? 0;
     if (imported === 0 && surplus === 0 && p === 0 && c === 0 && target === 0) return;
     items.push({ itemId: id, produced: p, consumed: c, imported, surplus, target });
     const item = data.items.get(id)!;
     if (imported > EPS && !item.isRaw && !plan.inputs.includes(id)) {
       warnings.push({ kind: 'imported-intermediate', itemId: id, perMin: imported });
     }
+    const limit = limits.get(id);
+    if (limit !== undefined && overLimit > 1e-6 * Math.max(1, limit)) {
+      warnings.push({ kind: 'limit-exceeded', itemId: id, perMin: imported, limit });
+    }
   });
 
   runs.sort((a, b) => b.machines - a.machines);
-  return { status: 'optimal', runs, items, warnings };
+  return { status: 'optimal', runs, items, warnings, ...(factor !== undefined && { factor }) };
 }
 
 function add<K>(map: Map<K, number>, key: K, v: number) {

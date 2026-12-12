@@ -2,9 +2,14 @@ import type { ItemId, MachineId, RecipeId, Tag } from './model';
 
 export interface Target {
   itemId: ItemId;
-  /** Items per minute. */
+  /** Items per minute, or a machine count when unit is 'machines'. */
   rate: number;
+  /** Default 'perMin'. 'machines': rate is a number of machines of the item's first enabled recipe. */
+  unit?: TargetUnit;
 }
+
+export type TargetUnit = 'perMin' | 'machines';
+export type PlanMode = 'exact' | 'maximize';
 
 /** Everything the user configures. Serializable (URL + localStorage). */
 export interface Plan {
@@ -22,6 +27,12 @@ export interface Plan {
   pipe?: string;
   /** Miner chosen per raw item. Default: fastest miner that outputs it. */
   minerByItem?: Record<ItemId, string>;
+  /** Upper bound per minute on the supply of an item from outside (usually a raw resource). */
+  limits?: Record<ItemId, number>;
+  /** 'maximize': target rates are ratios, scaled up as far as the limits allow. Default 'exact'. */
+  mode?: PlanMode;
+  /** Show whole machine counts (rounded up) as the primary number. Display only. */
+  roundMachines?: boolean;
 }
 
 export const emptyPlan = (): Plan => ({

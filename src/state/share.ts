@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { emptyPlan, type Plan } from '../core/plan';
 
 const planSchema = z.object({
-  targets: z.array(z.object({ itemId: z.string(), rate: z.number() })).default([]),
+  targets: z
+    .array(z.object({ itemId: z.string(), rate: z.number(), unit: z.enum(['perMin', 'machines']).optional() }))
+    .default([]),
   inputs: z.array(z.string()).default([]),
   disabledRecipes: z.array(z.string()).default([]),
   tagMachine: z.record(z.string(), z.string()).default({}),
@@ -12,6 +14,9 @@ const planSchema = z.object({
   belt: z.string().optional(),
   pipe: z.string().optional(),
   minerByItem: z.record(z.string(), z.string()).optional(),
+  limits: z.record(z.string(), z.number()).optional(),
+  mode: z.enum(['exact', 'maximize']).optional(),
+  roundMachines: z.boolean().optional(),
 });
 
 export const sharedStateSchema = z.object({

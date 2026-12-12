@@ -17,6 +17,7 @@ export function useGameData(): GameState {
   const version = useStore((s) => s.version);
   const [state, setState] = useState<GameState>({ status: 'loading' });
 
+  // On a version switch the previous data stays on screen until the new version is ready.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -24,6 +25,8 @@ export function useGameData(): GameState {
       const v = version && index.versions.some((x) => x.version === version) ? version : index.latest;
       const files = await loadVersionFiles(v);
       const data = normalizeGameData(v, files.recipes, files.machines, files.tags);
+      // A newer version request may have started meanwhile; never let an old load reach the worker after it.
+      if (cancelled) return;
       await getSolverClient().load(files);
       if (!cancelled) setState({ status: 'ready', index, data });
     })().catch((e: unknown) => {

@@ -3,6 +3,8 @@ import type { IndexFile } from '../../data/schema';
 import { useT, type Lang } from '../../i18n';
 import { shareUrl } from '../../state/share';
 import { useStore } from '../../state/store';
+import { IconButton } from '../components/IconButton';
+import { useUndoShortcuts } from '../useUndoShortcuts';
 
 interface Props {
   index?: IndexFile;
@@ -20,6 +22,10 @@ export function Header({ index, loadedVersion, pending }: Props) {
   const reset = useStore((s) => s.reset);
   const hasPlan = useStore((s) => s.plan.targets.length > 0 || s.plan.inputs.length > 0);
 
+  const canUndo = useStore((s) => (s.history[s.activeId]?.past.length ?? 0) > 0);
+  const canRedo = useStore((s) => (s.history[s.activeId]?.future.length ?? 0) > 0);
+  useUndoShortcuts();
+
   useEffect(() => {
     document.documentElement.lang = lang;
     document.title = t.appTitle;
@@ -35,6 +41,14 @@ export function Header({ index, loadedVersion, pending }: Props) {
         {pending ? t.solving : ''}
       </span>
       <div className="ml-auto flex flex-wrap items-center gap-2 text-sm">
+        <div className="flex">
+          <IconButton label={`${t.undo} (Ctrl+Z)`} disabled={!canUndo} className="disabled:opacity-30" onClick={() => useStore.getState().undo()}>
+            ↶
+          </IconButton>
+          <IconButton label={`${t.redo} (Ctrl+Shift+Z)`} disabled={!canRedo} className="disabled:opacity-30" onClick={() => useStore.getState().redo()}>
+            ↷
+          </IconButton>
+        </div>
         {index && (
           <select
             aria-label={t.gameVersion}

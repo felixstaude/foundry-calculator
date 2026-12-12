@@ -2,15 +2,35 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { emptyPlan, type Plan, type Target } from '../core/plan';
 import type { Lang } from '../i18n';
-import { readHash } from './share';
+import { de } from '../i18n/de';
+import { en } from '../i18n/en';
+import {
+  createFactory,
+  migratePersisted,
+  neighbourAfterDelete,
+  nextFactoryName,
+  PERSIST_VERSION,
+  sanitizePersisted,
+  uniqueName,
+  type Factory,
+} from './factories';
+import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
+import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex';
 
 export interface AppState {
   /** Selected game data version, e.g. "v0.6.0.26518". Undefined = latest. */
   version?: string;
   lang: Lang;
+  /** Plan of the active factory. The copy in `factories` is only updated on switch and save. */
   plan: Plan;
+  factories: Factory[];
+  activeId: string;
+  /** Undo/redo per factory id. Not persisted. */
+  history: Record<string, PlanHistory>;
+  /** Factory opened from a shared link, to be named after its first target once item names are known. */
+  sharedFactoryId?: string;
   /** UI only, not persisted. */
   tab: TabId;
   /** Search text of the recipes tab, so other views can jump to an item there. */
@@ -33,8 +53,35 @@ export interface AppState {
   setTagMachine(tag: string, machineId: string): void;
   setRecipeMachine(recipeId: string, machineId: string | undefined): void;
   setAllowHandCrafting(allow: boolean): void;
+  setBelt(beltId: string): void;
+  setPipe(pipeId: string): void;
+  setMiner(itemId: string, minerId: string): void;
   reset(): void;
+
+  newFactory(): void;
+  switchFactory(id: string): void;
+  renameFactory(id: string, name: string): void;
+  duplicateFactory(id: string): void;
+  deleteFactory(id: string): void;
+  /** Appends factories (e.g. from an import) and switches to the first of them. */
+  addFactories(factories: Factory[]): void;
+  nameSharedFactory(name: string | undefined): void;
+  undo(): void;
+  redo(): void;
 }
+
+const msgs = (lang?: string) => (lang === 'de' ? de : en);
+const firstFactoryName = (lang?: string) => `${msgs(lang).factory} 1`;
+const isEmptyPlan = (p: Plan) => JSON.stringify(p) === JSON.stringify(emptyPlan());
+
+/** All factories with the live plan written into the active one. */
+export const syncedFactories = (s: Pick<AppState, 'factories' | 'activeId' | 'plan'>): Factory[] =>
+  s.factories.map((f) => (f.id === s.activeId && f.plan !== s.plan ? { ...f, plan: s.plan } : f));
+
+const browserLang = (): Lang =>
+  typeof navigator !== 'undefined' && navigator.language?.startsWith('de') ? 'de' : 'en';
+const initialLang = browserLang();
+const initialFactory = createFactory(firstFactoryName(initialLang));
 
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -42,8 +89,11 @@ export const useStore = create<AppState>()(
   persist(
     (set) => ({
       version: undefined,
-      lang: navigator.language?.startsWith('de') ? 'de' : 'en',
-      plan: emptyPlan(),
+      lang: initialLang,
+      plan: initialFactory.plan,
+      factories: [initialFactory],
+      activeId: initialFactory.id,
+      history: {},
       tab: 'overview',
       recipeQuery: '',
 
@@ -78,22 +128,114 @@ export const useStore = create<AppState>()(
           return { plan: { ...s.plan, recipeMachine } };
         }),
       setAllowHandCrafting: (allowHandCrafting) => set((s) => ({ plan: { ...s.plan, allowHandCrafting } })),
+      setBelt: (belt) => set((s) => ({ plan: { ...s.plan, belt } })),
+      setPipe: (pipe) => set((s) => ({ plan: { ...s.plan, pipe } })),
+      setMiner: (itemId, minerId) =>
+        set((s) => ({ plan: { ...s.plan, minerByItem: { ...s.plan.minerByItem, [itemId]: minerId } } })),
       reset: () => set({ plan: emptyPlan() }),
+
+      newFactory: () =>
+        set((s) => {
+          const f = createFactory(nextFactoryName(s.factories, msgs(s.lang).factory));
+          return { factories: [...syncedFactories(s), f], activeId: f.id, plan: f.plan };
+        }),
+      switchFactory: (id) =>
+        set((s) => {
+          const target = s.factories.find((f) => f.id === id);
+          if (!target || id === s.activeId) return s;
+          return { factories: syncedFactories(s), activeId: id, plan: target.plan };
+        }),
+      renameFactory: (id, name) => {
+        const trimmed = name.trim();
+        if (trimmed) set((s) => ({ factories: s.factories.map((f) => (f.id === id ? { ...f, name: trimmed } : f)) }));
+      },
+      duplicateFactory: (id) =>
+        set((s) => {
+          const factories = syncedFactories(s);
+          const i = factories.findIndex((f) => f.id === id);
+          if (i < 0) return s;
+          const name = uniqueName(factories, `${factories[i].name} ${msgs(s.lang).copySuffix}`);
+          const copy = createFactory(name, structuredClone(factories[i].plan));
+          return { factories: factories.toSpliced(i + 1, 0, copy), activeId: copy.id, plan: copy.plan };
+        }),
+      deleteFactory: (id) =>
+        set((s) => {
+          const history = { ...s.history };
+          delete history[id];
+          let factories = syncedFactories(s).filter((f) => f.id !== id);
+          if (factories.length === 0) factories = [createFactory(firstFactoryName(s.lang))];
+          if (id !== s.activeId) return { factories, history };
+          const activeId = neighbourAfterDelete(s.factories, id) ?? factories[0].id;
+          const active = factories.find((f) => f.id === activeId) ?? factories[0];
+          return { factories, history, activeId: active.id, plan: active.plan };
+        }),
+      addFactories: (added) =>
+        set((s) =>
+          added.length === 0
+            ? s
+            : { factories: [...syncedFactories(s), ...added], activeId: added[0].id, plan: added[0].plan },
+        ),
+      nameSharedFactory: (name) =>
+        set((s) => {
+          if (!s.sharedFactoryId) return s;
+          const id = s.sharedFactoryId;
+          const others = s.factories.filter((f) => f.id !== id);
+          const factories = name ? s.factories.map((f) => (f.id === id ? { ...f, name: uniqueName(others, name) } : f)) : s.factories;
+          return { factories, sharedFactoryId: undefined };
+        }),
+      undo: () =>
+        set((s) => {
+          const step = undoEdit(s.history[s.activeId] ?? emptyHistory(), s.plan);
+          return step ? { plan: step.plan, history: { ...s.history, [s.activeId]: step.history } } : s;
+        }),
+      redo: () =>
+        set((s) => {
+          const step = redoEdit(s.history[s.activeId] ?? emptyHistory(), s.plan);
+          return step ? { plan: step.plan, history: { ...s.history, [s.activeId]: step.history } } : s;
+        }),
     }),
     {
       name: 'foundry-calculator',
-      version: 1,
-      partialize: (s) => ({ version: s.version, lang: s.lang, plan: s.plan }),
-      // A shared link in the URL wins over the locally saved plan.
+      version: PERSIST_VERSION,
+      partialize: (s) => ({ version: s.version, lang: s.lang, factories: syncedFactories(s), activeId: s.activeId }),
+      migrate: (persisted, fromVersion) => migratePersisted(persisted, fromVersion, firstFactoryName),
       merge: (persisted, current) => {
-        const merged = { ...current, ...(persisted as Partial<AppState>) };
+        const saved = persisted
+          ? sanitizePersisted(persisted, firstFactoryName)
+          : { factories: current.factories, activeId: current.activeId, version: undefined, lang: undefined };
+        const merged: AppState = {
+          ...current,
+          version: saved.version ?? current.version,
+          lang: saved.lang ?? current.lang,
+          factories: saved.factories,
+          activeId: saved.activeId,
+          history: {},
+        };
+        // A shared link opens as a new factory; an untouched single empty factory is replaced by it.
         const shared = readHash();
         if (shared) {
-          merged.plan = shared.plan;
+          const f = createFactory(msgs(merged.lang).sharedFactory, shared.plan);
+          const only = merged.factories.length === 1 ? merged.factories[0] : undefined;
+          merged.factories = only && isEmptyPlan(only.plan) ? [f] : [...merged.factories, f];
+          merged.factories = merged.factories.map((x) =>
+            x === f ? { ...f, name: uniqueName(merged.factories.filter((y) => y !== f), f.name) } : x,
+          );
+          merged.activeId = f.id;
+          merged.sharedFactoryId = f.id;
           if (shared.version) merged.version = shared.version;
+          clearHash();
         }
+        merged.plan = merged.factories.find((f) => f.id === merged.activeId)!.plan;
         return merged;
       },
     },
   ),
 );
+
+// Every plan change of the active factory becomes an undo step, whichever action made it.
+// Undo/redo and factory switches change `history` or `activeId` in the same update and are skipped.
+useStore.subscribe((s, prev) => {
+  if (s.plan === prev.plan || s.activeId !== prev.activeId || s.history !== prev.history) return;
+  const h = recordEdit(s.history[s.activeId] ?? emptyHistory(), prev.plan, Date.now());
+  useStore.setState({ history: { ...s.history, [s.activeId]: h } });
+});

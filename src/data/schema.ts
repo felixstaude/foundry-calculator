@@ -48,7 +48,25 @@ export const indexFileSchema = z.object({
   ),
 });
 
+/** Optional per-version file with belt/pipe throughput, miner output and power. See docs/logistics-format.md. */
+export const logisticsFileSchema = z.object({
+  belts: z.array(z.object({ id: z.string(), name: z.string(), itemsPerMinute: z.number().positive() })).default([]),
+  pipes: z.array(z.object({ id: z.string(), name: z.string(), litersPerMinute: z.number().positive() })).default([]),
+  miners: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        outputs: z.array(z.object({ itemId: z.string(), perMinute: z.number().positive() })),
+      }),
+    )
+    .default([]),
+  /** kW per machine or miner id. */
+  power: z.record(z.string(), z.number()).default({}),
+});
+
 export type RecipesFile = z.infer<typeof recipesFileSchema>;
 export type MachinesFile = z.infer<typeof machinesFileSchema>;
 export type TagsFile = z.infer<typeof tagsFileSchema>;
 export type IndexFile = z.infer<typeof indexFileSchema>;
+export type LogisticsFile = z.infer<typeof logisticsFileSchema>;

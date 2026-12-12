@@ -1,7 +1,7 @@
 import { useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { IconButton } from '../components/IconButton';
-import { ItemName } from '../components/ItemName';
+import { ItemLink } from '../components/ItemLink';
 import { ItemPicker } from '../components/ItemPicker';
 import { Section } from '../components/Section';
 import { itemOf, useData } from '../context';
@@ -20,7 +20,7 @@ export function InputsPanel() {
             const item = itemOf(data, id);
             return (
               <li key={id} className="flex items-center gap-2">
-                <ItemName item={item} className="flex-1 text-sm" />
+                <ItemLink item={item} className="flex-1 text-sm" />
                 <IconButton label={`${t.removeInput}: ${item.name}`} onClick={() => toggleInput(id)}>
                   ✕
                 </IconButton>

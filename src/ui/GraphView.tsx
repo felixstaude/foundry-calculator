@@ -6,6 +6,7 @@ import {
   EdgeLabelRenderer,
   Handle,
   MarkerType,
+  Panel,
   Position,
   ReactFlow,
   getBezierPath,
@@ -21,11 +22,14 @@ import { buildFlowGraph, type FlowNode } from '../core/graph';
 import { HAND_TAG, type GameData, type Item } from '../core/model';
 import type { SolveResult } from '../core/solver';
 import { useT, type Messages } from '../i18n';
+import { useUi } from '../state/ui';
 import { getSolverClient } from '../worker/client';
 import type { LayoutInput, Point } from '../worker/layout';
 import { ItemIcon } from './components/ItemIcon';
 import { itemOf } from './context';
 import { useFormat } from './format';
+import { PngExportButton } from './export/PngExportButton';
+import { useCarriers } from './logistics';
 
 export interface GraphViewProps {
   data: GameData;
@@ -49,7 +53,7 @@ const RecipeCard = memo(function RecipeCard({ data }: NodeProps<RecipeNode>) {
   return (
     <div
       title={`${data.title}\n${data.machine}`}
-      className="flex h-full items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 shadow-sm"
+      className="flex h-full cursor-pointer items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900 px-3 shadow-sm hover:border-zinc-500"
     >
       <Handle type="target" position={Position.Left} isConnectable={false} className={hidden} />
       <ItemIcon item={data.item} size="md" />
@@ -72,7 +76,7 @@ const ItemCard = memo(function ItemCard({ data }: NodeProps<ItemNode>) {
   return (
     <div
       title={`${data.caption}: ${data.item.name} ${data.rate}`}
-      className={`flex h-full items-center gap-2 rounded-full border px-3 ${ITEM_STYLES[data.kind]}`}
+      className={`flex h-full cursor-pointer items-center gap-2 rounded-full border px-3 hover:brightness-125 ${ITEM_STYLES[data.kind]}`}
     >
       {data.kind !== 'import' && <Handle type="target" position={Position.Left} isConnectable={false} className={hidden} />}
       <ItemIcon item={data.item} />
@@ -121,8 +125,17 @@ const FlowEdgeView = memo(function FlowEdgeView(props: EdgeProps<FlowEdgeType>) 
 const nodeTypes = { recipe: RecipeCard, item: ItemCard };
 const edgeTypes = { flow: FlowEdgeView };
 
+type Carriers = ReturnType<typeof useCarriers>;
+
 /** Builds React Flow nodes and edges (without positions) and the matching ELK input. */
-function toView(data: GameData, result: SolveResult, t: Messages, rate: (n: number) => string, mult: (n: number) => string) {
+function toView(
+  data: GameData,
+  result: SolveResult,
+  t: Messages,
+  rate: (n: number) => string,
+  mult: (n: number) => string,
+  carriers: Carriers,
+) {
   const graph = buildFlowGraph(data, result);
   const missing = new Set(result.warnings.flatMap((w) => (w.kind === 'imported-intermediate' ? [w.itemId] : [])));
   const caption = (n: Extract<FlowNode, { itemId: string }>) => {
@@ -162,13 +175,15 @@ function toView(data: GameData, result: SolveResult, t: Messages, rate: (n: numb
   const edges: FlowEdgeType[] = graph.edges.map((e) => {
     const item = itemOf(data, e.itemId);
     const kind = kinds.get(e.target) === 'target' ? 'target' : item.isFluid ? 'fluid' : 'item';
+    const c = carriers(e.perMin, item.isFluid);
+    const via = c ? ` · ${mult(c.count)} × ${c.carrier.name}` : '';
     return {
       id: e.id,
       source: e.source,
       target: e.target,
       type: 'flow',
       markerEnd: { type: MarkerType.ArrowClosed, color: EDGE_COLORS[kind], width: 14, height: 14 },
-      data: { label: `${item.name} ${rate(e.perMin)}${t.perMinute}`, kind, points: [] },
+      data: { label: `${item.name} ${rate(e.perMin)}${t.perMinute}${via}`, kind, points: [] },
     };
   });
 
@@ -198,6 +213,7 @@ function FitOnChange({ token }: { token: unknown }) {
 export function GraphView({ data, result }: GraphViewProps) {
   const t = useT();
   const f = useFormat();
+  const carriers = useCarriers();
   const view = useMemo(() => {
     const compact = new Intl.NumberFormat(f.lang === 'de' ? 'de-DE' : 'en-US', {
       notation: 'compact',
@@ -205,11 +221,14 @@ export function GraphView({ data, result }: GraphViewProps) {
     });
     const rate = (n: number) => (n >= 10000 ? compact.format(n) : f.num(n));
     const mult = (n: number) => f.num(n);
-    return toView(data, result, t, rate, mult);
-  }, [data, result, t, f]);
+    return toView(data, result, t, rate, mult, carriers);
+  }, [data, result, t, f, carriers]);
 
   const [shown, setShown] = useState<{ nodes: (RecipeNode | ItemNode)[]; edges: FlowEdgeType[] }>();
   const [error, setError] = useState<string>();
+  // The PNG export needs every node in the DOM, not only the visible ones.
+  const [renderAll, setRenderAll] = useState(false);
+  const openItem = useUi((s) => s.openItem);
 
   useEffect(() => {
     let current = true;
@@ -245,7 +264,8 @@ export function GraphView({ data, result }: GraphViewProps) {
       nodesDraggable={false}
       nodesConnectable={false}
       elementsSelectable={false}
-      onlyRenderVisibleElements
+      onlyRenderVisibleElements={!renderAll}
+      onNodeClick={(_, node) => openItem(node.data.item.id)}
       minZoom={0.05}
       maxZoom={2}
       fitView
@@ -255,6 +275,9 @@ export function GraphView({ data, result }: GraphViewProps) {
       <Background color="#27272a" gap={24} />
       <Controls showInteractive={false} />
       <FitOnChange token={shown} />
+      <Panel position="top-right">
+        <PngExportButton onRenderAll={setRenderAll} />
+      </Panel>
     </ReactFlow>
   );
 }

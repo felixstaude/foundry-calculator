@@ -24,7 +24,7 @@ export function useGameData(): GameState {
       const index = await loadIndex();
       const v = version && index.versions.some((x) => x.version === version) ? version : index.latest;
       const files = await loadVersionFiles(v);
-      const data = normalizeGameData(v, files.recipes, files.machines, files.tags);
+      const data = normalizeGameData(v, files.recipes, files.machines, files.tags, files.logistics);
       // A newer version request may have started meanwhile; never let an old load reach the worker after it.
       if (cancelled) return;
       await getSolverClient().load(files);

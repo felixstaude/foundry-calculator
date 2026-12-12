@@ -19,7 +19,6 @@ export function useGameData(): GameState {
 
   useEffect(() => {
     let cancelled = false;
-    setState({ status: 'loading' });
     (async () => {
       const index = await loadIndex();
       const v = version && index.versions.some((x) => x.version === version) ? version : index.latest;

@@ -4,12 +4,22 @@ import { emptyPlan, type Plan, type Target } from '../core/plan';
 import type { Lang } from '../i18n';
 import { readHash } from './share';
 
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph';
+
 export interface AppState {
   /** Selected game data version, e.g. "v0.6.0.26518". Undefined = latest. */
   version?: string;
   lang: Lang;
   plan: Plan;
+  /** UI only, not persisted. */
+  tab: TabId;
+  /** Search text of the recipes tab, so other views can jump to an item there. */
+  recipeQuery: string;
 
+  setTab(tab: TabId): void;
+  setRecipeQuery(query: string): void;
+  /** Opens the recipes tab filtered to one item. */
+  showRecipesFor(itemName: string): void;
   setVersion(version: string | undefined): void;
   setLang(lang: Lang): void;
   setPlan(plan: Plan): void;
@@ -34,14 +44,23 @@ export const useStore = create<AppState>()(
       version: undefined,
       lang: navigator.language?.startsWith('de') ? 'de' : 'en',
       plan: emptyPlan(),
+      tab: 'overview',
+      recipeQuery: '',
 
+      setTab: (tab) => set({ tab }),
+      setRecipeQuery: (recipeQuery) => set({ recipeQuery }),
+      showRecipesFor: (itemName) => set({ tab: 'recipes', recipeQuery: itemName }),
       setVersion: (version) => set({ version }),
       setLang: (lang) => set({ lang }),
       setPlan: (plan) => set({ plan }),
       updatePlan: (fn) => set((s) => ({ plan: fn(s.plan) })),
 
       addTarget: (itemId, rate = 60) =>
-        set((s) => ({ plan: { ...s.plan, targets: [...s.plan.targets, { itemId, rate }] } })),
+        set((s) =>
+          s.plan.targets.some((t) => t.itemId === itemId)
+            ? s
+            : { plan: { ...s.plan, targets: [...s.plan.targets, { itemId, rate }] } },
+        ),
       setTarget: (index, target) =>
         set((s) => ({ plan: { ...s.plan, targets: s.plan.targets.map((t, i) => (i === index ? target : t)) } })),
       removeTarget: (index) =>

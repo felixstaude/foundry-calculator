@@ -10,3 +10,11 @@ body,
 #root {
   height: 100%;
 }
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  -webkit-font-smoothing: antialiased;
+}

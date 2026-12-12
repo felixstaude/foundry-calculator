@@ -37,14 +37,17 @@ export function decodeShared(encoded: string): SharedState | undefined {
   }
 }
 
+// Typed by hand so this module also compiles for the Node tests, which have no DOM lib.
+const browserLocation = () => (globalThis as unknown as { location: { hash: string; href: string } }).location;
+
 /** Reads a plan from "#p=<encoded>". */
-export function readHash(hash: string = location.hash): SharedState | undefined {
+export function readHash(hash: string = browserLocation().hash): SharedState | undefined {
   const m = /[#&]p=([^&]+)/.exec(hash);
   return m ? decodeShared(m[1]) : undefined;
 }
 
 export function shareUrl(state: SharedState): string {
-  const url = new URL(location.href);
+  const url = new URL(browserLocation().href);
   url.hash = `p=${encodeShared(state)}`;
   return url.toString();
 }

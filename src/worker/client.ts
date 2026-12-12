@@ -1,6 +1,7 @@
 import type { Plan } from '../core/plan';
 import type { SolveResult } from '../core/solver';
 import type { RawGameFiles } from '../data/load';
+import type { LayoutInput, LayoutOutput } from './layout';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
@@ -37,6 +38,11 @@ export class SolverClient {
 
   solve(plan: Plan) {
     return this.call<SolveResult>({ type: 'solve', plan });
+  }
+
+  /** ELK layered layout, left to right. */
+  layout(graph: LayoutInput) {
+    return this.call<LayoutOutput>({ type: 'layout', graph });
   }
 }
 

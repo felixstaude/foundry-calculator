@@ -66,7 +66,13 @@ interface Problem {
   itemIds: ItemId[];
 }
 
-export function buildProblem(data: GameData, plan: Plan): Problem {
+/**
+ * strict: a producible item may only be imported when no enabled recipe makes it. Otherwise the
+ * solver could import a finished target instead of the one missing ingredient, since every
+ * intermediate import costs the same. The relaxed problem is a fallback for loops that cannot
+ * run without an outside source.
+ */
+export function buildProblem(data: GameData, plan: Plan, strict = true): Problem {
   const disabled = new Set(plan.disabledRecipes);
   const inputs = new Set(plan.inputs);
   const targets = new Map<ItemId, number>();
@@ -82,6 +88,7 @@ export function buildProblem(data: GameData, plan: Plan): Problem {
     if (isHandMachine(machine) && !plan.allowHandCrafting) continue;
     recipes.push({ recipe, machine, col: `r${recipes.length}` });
   }
+  const producible = new Set(recipes.flatMap(({ recipe }) => recipe.outputs.map((o) => o.itemId)));
 
   // Coefficients per item row.
   const itemIds = [...data.items.keys()];
@@ -104,9 +111,12 @@ export function buildProblem(data: GameData, plan: Plan): Problem {
           ? COSTS.rawFluid
           : COSTS.rawSolid
         : COSTS.intermediateImport;
-    obj.push(term(importCost, `s${i}`), term(COSTS.surplus, `w${i}`));
+    const canImport = !strict || importCost !== COSTS.intermediateImport || !producible.has(id);
+    if (canImport) obj.push(term(importCost, `s${i}`));
+    obj.push(term(COSTS.surplus, `w${i}`));
     const lhs = [...rows[i]].map(([col, c]) => term(c, col));
-    lhs.push(term(1, `s${i}`), term(-1, `w${i}`));
+    if (canImport) lhs.push(term(1, `s${i}`));
+    lhs.push(term(-1, `w${i}`));
     cons.push(` c${i}: ${lhs.join('\n ')} = ${fmt(targets.get(id) ?? 0)}`);
   });
 
@@ -123,10 +133,14 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
     return { status: 'empty', runs: [], items: [], warnings };
   }
 
-  const problem = buildProblem(data, plan);
+  let problem = buildProblem(data, plan);
   let solution: ReturnType<LpSolver['solve']>;
   try {
     solution = highs.solve(problem.lp, { output_flag: false });
+    if (solution.Status !== 'Optimal') {
+      problem = buildProblem(data, plan, false);
+      solution = highs.solve(problem.lp, { output_flag: false });
+    }
   } catch (e) {
     return { status: 'failed', message: String(e), runs: [], items: [], warnings };
   }

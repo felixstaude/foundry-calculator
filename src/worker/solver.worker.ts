@@ -4,6 +4,7 @@ import wasmUrl from 'highs/runtime?url';
 import { normalizeGameData } from '../data/normalize';
 import { solvePlan, type LpSolver } from '../core/solver';
 import type { GameData } from '../core/model';
+import { layoutGraph } from './layout';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 
 const highsPromise = loadHighs({ locateFile: () => wasmUrl });
@@ -21,6 +22,8 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       const highs = (await highsPromise) as unknown as LpSolver;
       return solvePlan(highs, data, req.plan);
     }
+    case 'layout':
+      return layoutGraph(req.graph);
   }
 }
 

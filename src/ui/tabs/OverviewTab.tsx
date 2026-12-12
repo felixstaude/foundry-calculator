@@ -1,13 +1,14 @@
 import { useMemo } from 'react';
 import { minersFor, minersOf, type MinerCount } from '../../core/logistics';
-import type { SolveResult } from '../../core/solver';
+import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Badge } from '../components/Badge';
 import { ItemName } from '../components/ItemName';
+import { LimitInput } from '../components/LimitInput';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
-import { useFormat } from '../format';
+import { formatUtilization, useFormat } from '../format';
 import { carrierUnit, useCarriers } from '../logistics';
 
 const th = 'px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-zinc-500';
@@ -26,6 +27,16 @@ export function OverviewTab({ result }: { result: SolveResult }) {
   const setMiner = useStore((s) => s.setMiner);
   const carriers = useCarriers();
   const logistics = data.logistics;
+  const limits = useStore((s) => s.plan.limits);
+  const roundMachines = useStore((s) => s.plan.roundMachines ?? false);
+  const updatePlan = useStore((s) => s.updatePlan);
+  const setLimit = (itemId: string, v: number | undefined) =>
+    updatePlan((p) => {
+      const next = { ...p.limits };
+      if (v === undefined) delete next[itemId];
+      else next[itemId] = v;
+      return { ...p, limits: next };
+    });
 
   const machines = useMemo(() => {
     const byMachine = new Map<string, { exact: number; built: number }>();
@@ -41,10 +52,14 @@ export function OverviewTab({ result }: { result: SolveResult }) {
   }, [result, data]);
   const totalBuilt = machines.reduce((s, m) => s + m.built, 0);
 
-  const imported = useMemo(
-    () => result.items.filter((b) => b.imported > 0).sort((a, b) => b.imported - a.imported),
-    [result],
-  );
+  // Limited items stay listed when the plan no longer uses them, so their limit can be changed back.
+  const imported = useMemo(() => {
+    const list = result.items.filter((b) => b.imported > 0).sort((a, b) => b.imported - a.imported);
+    for (const id of Object.keys(limits ?? {})) {
+      if (data.items.has(id) && !list.some((b) => b.itemId === id)) list.push(unusedBalance(id));
+    }
+    return list;
+  }, [result, limits, data]);
   const surplus = useMemo(
     () => result.items.filter((b) => b.surplus > 0).sort((a, b) => b.surplus - a.surplus),
     [result],
@@ -63,30 +78,58 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     );
   }, [logistics, imported, inputs, minerByItem]);
   const totalMiners = [...mining.values()].reduce((s, m) => s + Math.ceil(m.count - 1e-6), 0);
+  const achieved = result.items.filter((b) => b.target > 0);
+  const warningText = (w: Warning) => {
+    switch (w.kind) {
+      case 'unknown-item':
+        return fill(t.warnUnknown, { item: w.itemId });
+      case 'imported-intermediate':
+        return fill(t.warnImported, { item: itemOf(data, w.itemId).name, rate: f.num(w.perMin) });
+      case 'limit-exceeded':
+        return fill(t.warnLimit, { item: itemOf(data, w.itemId).name, rate: f.num(w.perMin), limit: f.num(w.limit) });
+      case 'no-producer':
+        return fill(t.warnNoProducer, { item: itemOf(data, w.itemId).name });
+      case 'unbounded':
+        return t.warnUnbounded;
+    }
+  };
 
   return (
     <div className="space-y-4">
       {result.warnings.length > 0 && (
         <Card title={t.warnings} className="border-amber-700/50">
           <ul className="space-y-1 px-4 py-2 text-sm text-amber-200">
-            {result.warnings.map((w) => {
-              const item = itemOf(data, w.itemId);
-              return (
-                <li key={w.kind + w.itemId} className="flex flex-wrap items-center gap-x-3">
-                  <span>
-                    ⚠{' '}
-                    {w.kind === 'unknown-item'
-                      ? fill(t.warnUnknown, { item: w.itemId })
-                      : fill(t.warnImported, { item: item.name, rate: f.num(w.perMin) })}
-                  </span>
-                  {w.kind === 'imported-intermediate' && (
-                    <button type="button" className={linkBtn} onClick={() => toggleInput(w.itemId)}>
-                      {t.markAsInput}
-                    </button>
-                  )}
-                </li>
-              );
-            })}
+            {result.warnings.map((w) => (
+              <li key={w.kind + ('itemId' in w ? w.itemId : '')} className="flex flex-wrap items-center gap-x-3">
+                <span>⚠ {warningText(w)}</span>
+                {w.kind === 'imported-intermediate' && (
+                  <button type="button" className={linkBtn} onClick={() => toggleInput(w.itemId)}>
+                    {t.markAsInput}
+                  </button>
+                )}
+                {w.kind === 'limit-exceeded' && (
+                  <button type="button" className={linkBtn} onClick={() => setLimit(w.itemId, undefined)}>
+                    {t.raiseLimit}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {result.factor !== undefined && !result.warnings.some((w) => w.kind === 'unbounded') && (
+        <Card title={`${t.maximized}: ${t.factor} × ${f.num(result.factor)}`} className="border-accent/40">
+          <p className="px-4 pt-2 text-xs text-zinc-500">{fill(t.maximizedHint, { factor: f.num(result.factor) })}</p>
+          <ul className="flex flex-wrap gap-x-6 gap-y-1 px-4 py-2 text-sm" aria-label={t.maximized}>
+            {achieved.map((b) => (
+              <li key={b.itemId} className="flex items-center gap-2">
+                <ItemName item={itemOf(data, b.itemId)} />
+                <span className="font-semibold tabular-nums">
+                  {f.num(b.target)} {t.perMinute}
+                </span>
+              </li>
+            ))}
           </ul>
         </Card>
       )}
@@ -98,13 +141,14 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         {logistics && <Stat label={t.miners} value={f.num(totalMiners)} />}
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <Card title={t.buildings}>
           <table className="w-full text-sm">
             <thead>
               <tr>
                 <th className={th}>{t.machineType}</th>
                 <th className={`${th} text-right`}>{t.count}</th>
+                {roundMachines && <th className={`${th} text-right`}>{t.utilization}</th>}
               </tr>
             </thead>
             <tbody>
@@ -113,8 +157,13 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                   <td className={td}>{m.name}</td>
                   <td className={`${td} text-right tabular-nums`}>
                     <span className="font-medium">{f.num(m.built)}</span>
-                    {Math.abs(m.exact - m.built) > 1e-6 && <span className="ml-2 text-xs text-zinc-500">({f.num(m.exact)})</span>}
+                    {!roundMachines && Math.abs(m.exact - m.built) > 1e-6 && (
+                      <span className="ml-2 text-xs text-zinc-500">({f.num(m.exact)})</span>
+                    )}
                   </td>
+                  {roundMachines && (
+                    <td className={`${td} text-right tabular-nums text-zinc-400`}>{formatUtilization(m.exact, m.built, f.lang)}</td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -122,58 +171,69 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         </Card>
 
         <Card title={t.resourcesNeeded}>
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className={th}>{t.item}</th>
-                <th className={`${th} text-right`}>{t.perMinute}</th>
-                <th className={th}>{t.source}</th>
-                {logistics && <th className={th}>{t.miners}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {imported.map((b) => {
-                const item = itemOf(data, b.itemId);
-                const isInput = inputs.includes(b.itemId);
-                return (
-                  <tr key={b.itemId} className="group border-t border-zinc-800/70">
-                    <td className={td}>
-                      <ItemName item={item} />
-                    </td>
-                    <td className={`${td} text-right tabular-nums`}>
-                      {f.num(b.imported)}
-                      <CarrierCount count={carriers(b.imported, item.isFluid)?.count} unit={carrierUnit(t, item.isFluid, carriers(b.imported, item.isFluid)?.count ?? 0)} />
-                    </td>
-                    <td className={td}>
-                      <div className="flex items-center gap-2">
-                        {isInput ? (
-                          <Badge tone="sky">{t.sourceInput}</Badge>
-                        ) : item.isRaw ? (
-                          <Badge>{t.sourceRaw}</Badge>
-                        ) : (
-                          <Badge tone="amber">{t.sourceMissing}</Badge>
-                        )}
-                        {(isInput || !item.isRaw) && (
-                          <button
-                            type="button"
-                            className={`${linkBtn} opacity-0 group-hover:opacity-100 focus:opacity-100`}
-                            onClick={() => toggleInput(b.itemId)}
-                          >
-                            {isInput ? t.unmarkInput : t.markAsInput}
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    {logistics && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr>
+                  <th className={th}>{t.item}</th>
+                  <th className={`${th} text-right`}>{t.perMinute}</th>
+                  <th className={th}>{t.source}</th>
+                  <th className={`${th} text-right`}>{t.limit}</th>
+                  {logistics && <th className={th}>{t.miners}</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {imported.map((b) => {
+                  const item = itemOf(data, b.itemId);
+                  const isInput = inputs.includes(b.itemId);
+                  return (
+                    <tr key={b.itemId} className="group border-t border-zinc-800/70">
                       <td className={td}>
-                        <MinerCell itemId={b.itemId} itemName={item.name} mined={mining.get(b.itemId)} onChange={setMiner} />
+                        <ItemName item={item} />
                       </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+                      <td className={`${td} text-right tabular-nums`}>
+                        {f.num(b.imported)}
+                        <CarrierCount count={carriers(b.imported, item.isFluid)?.count} unit={carrierUnit(t, item.isFluid, carriers(b.imported, item.isFluid)?.count ?? 0)} />
+                      </td>
+                      <td className={td}>
+                        <div className="flex items-center gap-2">
+                          {isInput ? (
+                            <Badge tone="sky">{t.sourceInput}</Badge>
+                          ) : item.isRaw ? (
+                            <Badge>{t.sourceRaw}</Badge>
+                          ) : (
+                            <Badge tone="amber">{t.sourceMissing}</Badge>
+                          )}
+                          {(isInput || !item.isRaw) && (
+                            <button
+                              type="button"
+                              className={`${linkBtn} opacity-0 group-hover:opacity-100 focus:opacity-100`}
+                              onClick={() => toggleInput(b.itemId)}
+                            >
+                              {isInput ? t.unmarkInput : t.markAsInput}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className={`${td} text-right`}>
+                        <LimitInput
+                          label={`${t.limitFor} ${item.name}`}
+                          placeholder={t.limitPlaceholder}
+                          value={limits?.[b.itemId]}
+                          onChange={(v) => setLimit(b.itemId, v)}
+                        />
+                      </td>
+                      {logistics && (
+                        <td className={td}>
+                          <MinerCell itemId={b.itemId} itemName={item.name} mined={mining.get(b.itemId)} onChange={setMiner} />
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
           {!logistics && <p className="border-t border-zinc-800/70 px-4 py-2 text-xs text-zinc-500">{t.logisticsMissing}</p>}
         </Card>
 
@@ -216,6 +276,8 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     </div>
   );
 }
+
+const unusedBalance = (itemId: string): ItemBalance => ({ itemId, produced: 0, consumed: 0, imported: 0, surplus: 0, target: 0 });
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

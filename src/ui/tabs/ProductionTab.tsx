@@ -7,7 +7,7 @@ import { FlowList } from '../components/FlowList';
 import { ItemIcon } from '../components/ItemIcon';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
-import { useFormat } from '../format';
+import { formatUtilization, useFormat } from '../format';
 
 const th = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-zinc-500';
 
@@ -43,6 +43,7 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
   const f = useFormat();
   const setRecipeMachine = useStore((s) => s.setRecipeMachine);
   const showRecipesFor = useStore((s) => s.showRecipesFor);
+  const roundMachines = useStore((s) => s.plan.roundMachines ?? false);
   const recipe = data.recipes.get(run.recipeId);
   if (!recipe) return null;
   const options = machinesForRecipe(data, recipe);
@@ -91,7 +92,9 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
           <span className="text-zinc-300">{data.machines.get(run.machineId)?.name ?? run.machineId}</span>
         )}
       </td>
-      <td className="whitespace-nowrap px-3 py-2 text-right text-base font-semibold tabular-nums">{f.machines(run.machines)}</td>
+      <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
+        {roundMachines ? <WholeMachines exact={run.machines} /> : <span className="text-base font-semibold">{f.machines(run.machines)}</span>}
+      </td>
       <td className="px-3 py-2">
         <FlowList flows={run.inputs} />
       </td>
@@ -101,3 +104,18 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
     </tr>
   );
 });
+
+/** Rounded-up count as the main number, with the exact count and the utilization below. */
+function WholeMachines({ exact }: { exact: number }) {
+  const t = useT();
+  const f = useFormat();
+  const built = Math.ceil(exact - 1e-6);
+  return (
+    <>
+      <div className="text-base font-semibold">{f.num(built)}</div>
+      <div className="text-xs text-zinc-500" title={t.utilization}>
+        {f.num(exact)} · {formatUtilization(exact, built, f.lang)}
+      </div>
+    </>
+  );
+}

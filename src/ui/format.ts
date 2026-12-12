@@ -31,6 +31,13 @@ export function formatMachines(n: number, lang: Lang): string {
   return Math.abs(n - ceil) < 1e-6 ? formatter(lang, 0).format(ceil) : `${exact} (${ceil})`;
 }
 
+/** Share of the built machines' capacity that is used (exact / built), e.g. "86 %". */
+export function formatUtilization(exact: number, built: number, lang: Lang): string {
+  if (built <= 0) return '–';
+  const f = new Intl.NumberFormat(lang === 'de' ? 'de-DE' : 'en-US', { style: 'percent', maximumFractionDigits: 0 });
+  return f.format(Math.min(1, exact / built));
+}
+
 /** Parses user input; accepts both "1.5" and "1,5". */
 export function parseNumber(text: string): number | undefined {
   const s = text.trim().replace(/\s/g, '').replace(',', '.');

@@ -111,3 +111,31 @@ test('shows belts and miners when logistics data exists', async ({ page }) => {
   await page.getByRole('tab', { name: 'Graph' }).click();
   await expect(page.getByText('Technum Rods 240/min · 2 × Test Belt A')).toBeVisible({ timeout: 15000 });
 });
+
+test('maximize mode scales targets to the resource limits', async ({ page }) => {
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Molten Technum').first()).toBeVisible();
+
+  await page.getByRole('radio', { name: 'Maximieren' }).click();
+  await expect(page.getByText('Nichts begrenzt die Ziele')).toBeVisible();
+
+  // Limit every resource the plan can switch to; each limit can bring in an alternative route.
+  const limit = (item: string) => page.getByLabel(`Limit pro Minute für ${item}`);
+  await limit('Molten Technum').fill('360');
+  await limit('Molten Xenoferrite').fill('450');
+  for (const item of ['Crystal I', 'Rubble Technum', 'Rubble Xenoferrite']) await limit(item).fill('0');
+
+  // 60 Science Packs need 720 Technum and 900 Xenoferrite, so half fits.
+  const result = page.getByRole('list', { name: 'Maximiert' });
+  await expect(page.getByText('Maximiert: Faktor × 0,5')).toBeVisible();
+  await expect(result).toContainText('Science Pack I');
+  await expect(result).toContainText('30 /min');
+  await expect(page.getByText('Nichts begrenzt die Ziele')).toHaveCount(0);
+
+  // Back to exact: the full rate needs more than the limits allow, and the overview says which limits break.
+  await page.getByRole('radio', { name: 'Genau' }).click();
+  await expect(page.getByText(/nötig, aber auf .*\/min begrenzt/).first()).toBeVisible();
+  await expect(page.getByText('Maximiert: Faktor')).toHaveCount(0);
+});

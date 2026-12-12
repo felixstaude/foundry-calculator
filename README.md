@@ -9,6 +9,7 @@ Live: https://felixstaude.github.io/foundry-calculator/
 - **Data** is loaded at runtime from [foundry-recipe-data](https://github.com/felixstaude/foundry-recipe-data). A new game update only needs a new data folder there; the version picker lists every published version.
 - **Solver**: the plan is a linear program (crafts per minute per recipe, imports and surplus per item) solved by [HiGHS](https://highs.dev) compiled to WebAssembly, in a web worker. It handles byproducts, loops (seeds, barrels) and alternative recipes, and stays fast for any factory size because the model is bounded by the number of recipes, not by the rates.
 - **Belts and miners**: an optional `logistics.json` per data version adds belt/pipe counts per flow and miner counts per resource ([format](docs/logistics-format.md)). Without it everything else works as before.
+- **Planning**: a target can be a rate or a machine count ("15 × Assembler III"). Any resource can get a per-minute limit; in *Maximize* mode the target rates are ratios and the solver finds the largest factor that fits the limits. *Whole machines* shows rounded-up counts with their utilization.
 - **Graph**: one node per recipe, laid out with ELK in the worker, drawn with React Flow.
 - **State**: saved in localStorage; "Link kopieren" puts the whole plan into the URL.
 

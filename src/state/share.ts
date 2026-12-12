@@ -1,0 +1,53 @@
+import { compressToEncodedURIComponent, decompressFromEncodedURIComponent } from 'lz-string';
+import { z } from 'zod';
+import { emptyPlan, type Plan } from '../core/plan';
+
+const planSchema = z.object({
+  targets: z.array(z.object({ itemId: z.string(), rate: z.number() })).default([]),
+  inputs: z.array(z.string()).default([]),
+  disabledRecipes: z.array(z.string()).default([]),
+  tagMachine: z.record(z.string(), z.string()).default({}),
+  recipeMachine: z.record(z.string(), z.string()).default({}),
+  allowHandCrafting: z.boolean().default(false),
+});
+
+export const sharedStateSchema = z.object({
+  v: z.literal(1),
+  version: z.string().optional(),
+  plan: planSchema,
+});
+
+export interface SharedState {
+  version?: string;
+  plan: Plan;
+}
+
+export function encodeShared(state: SharedState): string {
+  return compressToEncodedURIComponent(JSON.stringify({ v: 1, ...state }));
+}
+
+export function decodeShared(encoded: string): SharedState | undefined {
+  try {
+    const json = decompressFromEncodedURIComponent(encoded);
+    if (!json) return undefined;
+    const parsed = sharedStateSchema.parse(JSON.parse(json));
+    return { version: parsed.version, plan: { ...emptyPlan(), ...parsed.plan } };
+  } catch {
+    return undefined;
+  }
+}
+
+// Typed by hand so this module also compiles for the Node tests, which have no DOM lib.
+const browserLocation = () => (globalThis as unknown as { location: { hash: string; href: string } }).location;
+
+/** Reads a plan from "#p=<encoded>". */
+export function readHash(hash: string = browserLocation().hash): SharedState | undefined {
+  const m = /[#&]p=([^&]+)/.exec(hash);
+  return m ? decodeShared(m[1]) : undefined;
+}
+
+export function shareUrl(state: SharedState): string {
+  const url = new URL(browserLocation().href);
+  url.hash = `p=${encodeShared(state)}`;
+  return url.toString();
+}

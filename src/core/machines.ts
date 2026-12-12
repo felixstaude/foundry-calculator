@@ -1,0 +1,36 @@
+import { HAND_TAG, type GameData, type Machine, type Recipe } from './model';
+import type { Plan } from './plan';
+
+/** Machines that can run a recipe (hand crafting last). */
+export function machinesForRecipe(data: GameData, recipe: Recipe): Machine[] {
+  const result: Machine[] = [];
+  for (const tag of recipe.tags) {
+    if (tag === HAND_TAG) continue;
+    for (const m of data.machinesByTag.get(tag) ?? []) if (!result.includes(m)) result.push(m);
+  }
+  if (recipe.tags.includes(HAND_TAG)) result.push(...(data.machinesByTag.get(HAND_TAG) ?? []));
+  return result;
+}
+
+/** The machine a recipe runs in under the given plan, or undefined if it cannot be built. */
+export function machineFor(data: GameData, plan: Plan, recipe: Recipe): Machine | undefined {
+  const options = machinesForRecipe(data, recipe);
+  const override = plan.recipeMachine[recipe.id];
+  const chosen = override ? options.find((m) => m.id === override) : undefined;
+  if (chosen) return chosen;
+
+  const tag = recipe.tags.find((t) => t !== HAND_TAG && data.machinesByTag.has(t));
+  if (tag) return defaultMachineForTag(data, plan, tag);
+  return options[0];
+}
+
+export function defaultMachineForTag(data: GameData, plan: Plan, tag: string): Machine | undefined {
+  const list = data.machinesByTag.get(tag) ?? [];
+  const picked = plan.tagMachine[tag];
+  return list.find((m) => m.id === picked) ?? list[list.length - 1];
+}
+
+export const isHandMachine = (m: Machine) => m.tags.includes(HAND_TAG);
+
+/** Crafts per minute of one machine running this recipe. */
+export const craftsPerMinute = (recipe: Recipe, machine: Machine) => (60000 / recipe.timeMs) * machine.speed;

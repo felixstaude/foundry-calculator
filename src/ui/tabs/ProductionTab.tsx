@@ -1,0 +1,103 @@
+import { memo } from 'react';
+import { isHandMachine, machinesForRecipe } from '../../core/machines';
+import type { RecipeRun, SolveResult } from '../../core/solver';
+import { fill, useT } from '../../i18n';
+import { useStore } from '../../state/store';
+import { FlowList } from '../components/FlowList';
+import { ItemIcon } from '../components/ItemIcon';
+import { Card } from '../components/Section';
+import { itemOf, useData } from '../context';
+import { useFormat } from '../format';
+
+const th = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text-zinc-500';
+
+export function ProductionTab({ result }: { result: SolveResult }) {
+  const t = useT();
+  return (
+    <Card>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="border-b border-zinc-800">
+            <tr>
+              <th className={th}>{t.recipe}</th>
+              <th className={th}>{t.machine}</th>
+              <th className={`${th} text-right`}>{t.machineCount}</th>
+              <th className={th}>{t.ingredients}</th>
+              <th className={th}>{t.products}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {result.runs.map((run) => (
+              <RunRow key={run.recipeId} run={run} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
+  );
+}
+
+const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
+  const t = useT();
+  const data = useData();
+  const f = useFormat();
+  const setRecipeMachine = useStore((s) => s.setRecipeMachine);
+  const showRecipesFor = useStore((s) => s.showRecipesFor);
+  const recipe = data.recipes.get(run.recipeId);
+  if (!recipe) return null;
+  const options = machinesForRecipe(data, recipe);
+  const main = itemOf(data, recipe.outputs[0]?.itemId ?? recipe.id);
+  const alternatives = recipe.outputs
+    .map((o) => ({ item: itemOf(data, o.itemId), n: data.producers.get(o.itemId)?.length ?? 0 }))
+    .filter((a) => a.n > 1);
+
+  return (
+    <tr className="border-t border-zinc-800/70 align-top first:border-t-0 hover:bg-zinc-800/20">
+      <td className="px-3 py-2">
+        <div className="flex items-center gap-2">
+          <ItemIcon item={main} size="md" />
+          <div className="min-w-0">
+            <div className="font-medium">{recipe.name}</div>
+            {alternatives.map((a) => (
+              <button
+                key={a.item.id}
+                type="button"
+                aria-label={`${t.showAlternatives} ${a.item.name}`}
+                className="block text-xs text-accent hover:underline"
+                onClick={() => showRecipesFor(a.item.name)}
+              >
+                {fill(t.alternatives, { n: a.n })}
+                {alternatives.length > 1 || a.item.name !== recipe.name ? ` · ${a.item.name}` : ''} →
+              </button>
+            ))}
+          </div>
+        </div>
+      </td>
+      <td className="px-3 py-2">
+        {options.length > 1 ? (
+          <select
+            aria-label={`${t.machineFor} ${recipe.name}`}
+            className="max-w-48 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1"
+            value={run.machineId}
+            onChange={(e) => setRecipeMachine(recipe.id, e.target.value)}
+          >
+            {options.map((m) => (
+              <option key={m.id} value={m.id}>
+                {isHandMachine(m) ? t.handCrafting : `${m.name} (×${m.speed})`}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span className="text-zinc-300">{data.machines.get(run.machineId)?.name ?? run.machineId}</span>
+        )}
+      </td>
+      <td className="whitespace-nowrap px-3 py-2 text-right text-base font-semibold tabular-nums">{f.machines(run.machines)}</td>
+      <td className="px-3 py-2">
+        <FlowList flows={run.inputs} />
+      </td>
+      <td className="px-3 py-2">
+        <FlowList flows={run.outputs} />
+      </td>
+    </tr>
+  );
+});

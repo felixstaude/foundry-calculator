@@ -1,12 +1,10 @@
+import icons from 'virtual:icons';
 import type { Item } from '../core/model';
 
-/**
- * URL of an item's icon image, or undefined while no images are bundled.
- * To ship icons, put them at `public/icons/<id>.webp` and return
- * `${import.meta.env.BASE_URL}icons/${id}.webp` here.
- */
-export function iconUrl(_id: string): string | undefined {
-  return undefined;
+/** URL of the icon for a game id (item, fluid or building) in public/icons, or undefined when there is none. */
+export function iconUrl(id: string): string | undefined {
+  const file = icons[id];
+  return file && `${import.meta.env.BASE_URL}icons/${file}`;
 }
 
 /** Stable hue (0–359) from an id. */

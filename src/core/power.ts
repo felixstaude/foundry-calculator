@@ -1,6 +1,8 @@
 import { POWER_ITEM, type GameData, type Generator } from './model';
 import { emptyPlan, type Plan } from './plan';
 
+const DEFAULT_GENERATOR = '_base_turbine_i';
+
 export interface PowerRequest {
   kW: number;
   /** Generator building id; undefined or unknown = first generator. */
@@ -11,7 +13,8 @@ export interface PowerRequest {
 
 export function findGenerator(data: GameData, id: string | undefined): Generator | undefined {
   const list = data.generators ?? [];
-  return list.find((g) => g.id === id) ?? list[0];
+  // Default: the classic steam turbine when the data has it, else the first plant.
+  return list.find((g) => g.id === id) ?? list.find((g) => g.id === DEFAULT_GENERATOR) ?? list[0];
 }
 
 /**

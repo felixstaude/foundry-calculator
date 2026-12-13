@@ -64,6 +64,16 @@ export const logisticsFileSchema = z.object({
         outputs: z.array(z.object({ itemId: z.string(), perMinute: z.number().positive() })),
         /** Base output at research level 0. Default: "pumpjack" for ids containing "pumpjack", else "mining". */
         research: z.enum(['mining', 'pumpjack']).optional(),
+        /** Core mining: fracking liquid per miner and minute, per mined item. */
+        details: z
+          .object({
+            coreMiningFluid: z
+              .array(z.object({ item: z.string(), element: z.string(), litersPerMinute: z.number().positive() }))
+              .default([]),
+          })
+          .partial()
+          .nullish()
+          .catch(undefined),
       }),
     )
     .default([]),
@@ -118,6 +128,20 @@ export const logisticsFileSchema = z.object({
       }),
     )
     .default([]),
+  /** Fracking towers pump fracking liquid into ore veins for core mining; towers set the capacity. */
+  frackingTowers: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        inputElements: z.array(z.string()).default([]),
+        configurations: z.array(
+          z.object({ towers: z.number(), litersPerMinute: z.number().positive(), powerKW: z.number().nullish() }),
+        ),
+      }),
+    )
+    .default([])
+    .catch([]),
   /** Power sources. outputKW per building; input/residual fluids per minute; efficiency for fuel burners. */
   generators: z
     .array(
@@ -130,6 +154,7 @@ export const logisticsFileSchema = z.object({
         lockedItem: z.string().nullish(),
         input: flowPerMinute.nullish(),
         residual: flowPerMinute.nullish(),
+        output: flowPerMinute.nullish(),
       }),
     )
     .default([]),

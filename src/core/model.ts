@@ -67,6 +67,16 @@ export interface Miner {
   outputs: { itemId: ItemId; perMin: number }[];
   /** Which endless research boosts this miner: Mining Efficiency or Pumpjack Efficiency (+10 % per level). */
   research: MinerResearch;
+  /** Core mining (ore vein miners): fluid per miner and minute while mining an item. */
+  coreMiningFluid?: { itemId: ItemId; element: ItemId; perMin: number }[];
+}
+
+export interface FrackingTower {
+  id: string;
+  name: string;
+  element?: ItemId;
+  /** Capacity per tower count, slowest first. */
+  configurations: { towers: number; perMin: number; powerKW: number }[];
 }
 
 export type MinerResearch = 'mining' | 'pumpjack';
@@ -78,6 +88,7 @@ export interface Logistics {
   miners: Miner[];
   /** kW per machine or miner id. */
   power: Record<string, number>;
+  frackingTowers?: FrackingTower[];
 }
 
 export interface GameData {

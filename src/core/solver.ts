@@ -1,6 +1,7 @@
 import { inputsFor, POWER_TAG_PREFIX, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
 import type { Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
+import { coreMiningDemand } from './logistics';
 import { targetProducer, targetRates } from './targets';
 
 /** Minimal interface of the HiGHS one-shot API, so the core stays independent of the wasm loader. */
@@ -55,6 +56,8 @@ export interface SolveResult {
   warnings: Warning[];
   /** Maximize mode: the factor applied to every target rate (achieved rate = factor × rate). */
   factor?: number;
+  /** Core mining: fluid the ore vein miners need, already produced by the plan. */
+  coreMining?: Flow[];
 }
 
 /** Objective weights. Small recipe cost breaks ties toward fewer crafts; imports of producible items are a last resort. */
@@ -82,6 +85,8 @@ export interface BuildOptions {
   rates?: Map<ItemId, number>;
   /** Maximize a factor k on the rates under hard limits, instead of meeting the rates at minimum cost. */
   maximize?: boolean;
+  /** Extra consumption that is no target, e.g. fracking liquid for core mining. */
+  demand?: Map<ItemId, number>;
 }
 
 /**
@@ -151,7 +156,7 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
     // Fluids count in liters, so the same per-unit surplus cost would weigh them far too heavily.
     if (!maximize) obj.push(term(item.isFluid ? COSTS.surplus * COSTS.rawFluid : COSTS.surplus, `w${i}`));
     lhs.push(term(-1, `w${i}`));
-    const rate = targets.get(id) ?? 0;
+    const rate = (targets.get(id) ?? 0) + (options.demand?.get(id) ?? 0);
     if (maximize && rate > 0) cons.push(` c${i}: ${[...lhs, term(-rate, 'k')].join('\n ')} = 0`);
     else cons.push(` c${i}: ${lhs.join('\n ')} = ${fmt(maximize ? 0 : rate)}`);
   });
@@ -213,6 +218,7 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
   let factor: number | undefined;
   let problem: Problem;
   let solution: ReturnType<LpSolver['solve']>;
+  let demand: Map<ItemId, number> | undefined;
   try {
     if (plan.mode === 'maximize') {
       factor = maxFactor(highs, data, plan, baseRates);
@@ -223,11 +229,25 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
       const k = factor;
       rates = new Map([...baseRates].map(([id, r]) => [id, r * k]));
     }
-    problem = buildProblem(data, plan, true, { rates });
-    solution = highs.solve(problem.lp, { output_flag: false });
-    if (solution.Status !== 'Optimal') {
-      problem = buildProblem(data, plan, false, { rates });
-      solution = highs.solve(problem.lp, { output_flag: false });
+    const run = (demand?: Map<ItemId, number>) => {
+      let p = buildProblem(data, plan, true, { rates, demand });
+      let sol = highs.solve(p.lp, { output_flag: false });
+      if (sol.Status !== 'Optimal') {
+        p = buildProblem(data, plan, false, { rates, demand });
+        sol = highs.solve(p.lp, { output_flag: false });
+      }
+      return { p, sol };
+    };
+    ({ p: problem, sol: solution } = run());
+    // Core mining: the fluid for the ore vein miners depends on how much ore the plan mines, so solve
+    // again with that demand until it settles (the fracking liquid chain itself mines no ore).
+    if (plan.coreMining && data.logistics) {
+      for (let i = 0; i < 4 && solution.Status === 'Optimal'; i++) {
+        const next = coreMiningDemand(data.logistics, plan, minedRates(data, plan, problem, solution));
+        if (sameRates(next, demand)) break;
+        demand = next;
+        ({ p: problem, sol: solution } = run(demand));
+      }
     }
   } catch (e) {
     return { status: 'failed', message: String(e), runs: [], items: [], warnings };
@@ -266,7 +286,7 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
     const imported = value(`s${i}`) + overLimit;
     const surplus = value(`w${i}`);
     const p = produced.get(id) ?? 0;
-    const c = consumed.get(id) ?? 0;
+    const c = (consumed.get(id) ?? 0) + (demand?.get(id) ?? 0);
     const target = rates.get(id) ?? 0;
     if (imported === 0 && surplus === 0 && p === 0 && c === 0 && target === 0) return;
     items.push({ itemId: id, produced: p, consumed: c, imported, surplus, target });
@@ -281,7 +301,33 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
   });
 
   runs.sort((a, b) => b.machines - a.machines);
-  return { status: 'optimal', runs, items, warnings, ...(factor !== undefined && { factor }) };
+  const coreMining = demand && [...demand].filter(([, v]) => v > EPS).map(([itemId, perMin]) => ({ itemId, perMin }));
+  return {
+    status: 'optimal',
+    runs,
+    items,
+    warnings,
+    ...(factor !== undefined && { factor }),
+    ...(coreMining?.length && { coreMining }),
+  };
+}
+
+/** Raw items the plan imports and mines itself (not marked as external input). */
+function minedRates(data: GameData, plan: Plan, problem: Problem, solution: ReturnType<LpSolver['solve']>): [ItemId, number][] {
+  const out: [ItemId, number][] = [];
+  problem.itemIds.forEach((id, i) => {
+    if (plan.inputs.includes(id) || !data.items.get(id)?.isRaw) return;
+    const v = (solution.Columns[`s${i}`]?.Primal ?? 0) + (solution.Columns[`e${i}`]?.Primal ?? 0);
+    if (v > EPS) out.push([id, v]);
+  });
+  return out;
+}
+
+function sameRates(a: Map<ItemId, number>, b: Map<ItemId, number> | undefined): boolean {
+  if (!b) return a.size === 0;
+  if (a.size !== b.size) return false;
+  for (const [k, v] of a) if (Math.abs(v - (b.get(k) ?? 0)) > 1e-6 * Math.max(1, v)) return false;
+  return true;
 }
 
 function add<K>(map: Map<K, number>, key: K, v: number) {

@@ -138,6 +138,8 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         </Card>
       )}
 
+      {result.coreMining && <CoreMiningCard flows={result.coreMining} />}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
         <Stat label={t.buildings} value={f.num(totalBuilt)} />
         <Stat label={t.recipesUsed} value={f.num(result.runs.length)} />
@@ -283,6 +285,44 @@ export function OverviewTab({ result }: { result: SolveResult }) {
 }
 
 const unusedBalance = (itemId: string): ItemBalance => ({ itemId, produced: 0, consumed: 0, imported: 0, surplus: 0, target: 0 });
+
+/** Fracking liquid the ore vein miners need and the fracking towers to pump it, per tower count. */
+function CoreMiningCard({ flows }: { flows: { itemId: string; perMin: number }[] }) {
+  const t = useT();
+  const data = useData();
+  const f = useFormat();
+  const towers = data.logistics?.frackingTowers ?? [];
+  return (
+    <Card title={t.coreMining}>
+      <ul className="space-y-2 px-4 py-2 text-sm">
+        {flows.map((flow) => {
+          const tower = towers.find((x) => !x.element || x.element === flow.itemId) ?? towers[0];
+          const best = tower?.configurations.at(-1);
+          const count = best ? flow.perMin / best.perMin : undefined;
+          return (
+            <li key={flow.itemId} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="flex items-center gap-2">
+                <ItemLink item={itemOf(data, flow.itemId)} />
+                <span className="font-semibold tabular-nums">{f.num(flow.perMin)} {t.perMinute}</span>
+              </span>
+              {tower && best && count !== undefined && (
+                <span className="text-zinc-400">
+                  {fill(t.frackingTowers, {
+                    count: f.machines(count),
+                    name: tower.name,
+                    towers: best.towers,
+                    power: f.power(Math.ceil(count - 1e-6) * best.powerKW),
+                  })}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="px-4 pb-2 text-xs text-zinc-500">{t.coreMiningHint}</p>
+    </Card>
+  );
+}
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (

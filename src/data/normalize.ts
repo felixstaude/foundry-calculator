@@ -166,13 +166,28 @@ export function normalizeLogistics(raw: unknown): Logistics | undefined {
     console.warn('logistics.json ignored:', parsed.error.message);
     return undefined;
   }
-  const { belts, pipes, miners, power } = parsed.data;
+  const { belts, pipes, miners, power, frackingTowers } = parsed.data;
   const bySpeed = <T extends { perMin: number }>(list: T[]) => list.sort((a, b) => a.perMin - b.perMin);
   return {
     belts: bySpeed(belts.map((b) => ({ id: b.id, name: b.name, perMin: b.itemsPerMinute }))),
     pipes: bySpeed(pipes.map((p) => ({ id: p.id, name: p.name, perMin: p.litersPerMinute }))),
-    miners: miners.map((m) => ({ ...m, research: m.research ?? (/pumpjack/i.test(m.id) ? 'pumpjack' : 'mining'), outputs: m.outputs.map((o) => ({ itemId: o.itemId, perMin: o.perMinute })) })),
+    miners: miners.map(({ details, ...m }) => ({
+      ...m,
+      research: m.research ?? (/pumpjack/i.test(m.id) ? 'pumpjack' : 'mining'),
+      outputs: m.outputs.map((o) => ({ itemId: o.itemId, perMin: o.perMinute })),
+      ...(details?.coreMiningFluid?.length && {
+        coreMiningFluid: details.coreMiningFluid.map((c) => ({ itemId: c.item, element: c.element, perMin: c.litersPerMinute })),
+      }),
+    })),
     power,
+    frackingTowers: frackingTowers.map((f) => ({
+      id: f.id,
+      name: f.name,
+      ...(f.inputElements[0] && { element: f.inputElements[0] }),
+      configurations: f.configurations
+        .map((c) => ({ towers: c.towers, perMin: c.litersPerMinute, powerKW: c.powerKW ?? 0 }))
+        .sort((a, b) => a.perMin - b.perMin),
+    })),
   };
 }
 

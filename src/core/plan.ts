@@ -33,6 +33,8 @@ export interface Plan {
   limits?: Record<ItemId, number>;
   /** 'maximize': target rates are ratios, scaled up as far as the limits allow. Default 'exact'. */
   mode?: PlanMode;
+  /** Ore vein miners mine the core: they need fracking liquid, which the plan then produces. */
+  coreMining?: boolean;
   /** Power plant building id whose generator recipes may run (power calculator). Others never run. */
   powerSource?: string;
   /** Show whole machine counts (rounded up) as the primary number. Display only. */

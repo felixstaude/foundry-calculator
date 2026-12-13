@@ -114,8 +114,8 @@ function fuelIO(fuel: Fuel, perMinute: number) {
 /**
  * Boilers become steam recipes, one per solid fuel; they serve every plan that needs steam.
  * Generators become recipes that output POWER_ITEM (kW as the per-minute rate), tagged so that only the
- * power calculator's chosen plant type runs them. Reactor buildings (NPP_*) are left out until the
- * export has the steam generator rates that close their loop.
+ * power calculator's chosen plant type runs them. The reactor chain's other buildings (reactor, cooling
+ * tower) are plain recipes; the steam generator comes in as a resource converter.
  */
 function powerProduction(file: LogisticsFile, name: Name, fuels: Fuel[], out: LogisticsProduction) {
   for (const b of file.boilers) {
@@ -142,7 +142,10 @@ function powerProduction(file: LogisticsFile, name: Name, fuels: Fuel[], out: Lo
 
   for (const g of file.generators) {
     const kW = g.outputKW ?? 0;
-    if (kW <= 0 || g.type.startsWith('NPP_')) continue;
+    if (kW <= 0) {
+      if (g.input) plantPart(g, name, out);
+      continue;
+    }
     const generatorName = name('machines', g.id, g.name);
     const tag = `${POWER_TAG_PREFIX}${g.id}`;
     out.tagNames.push([tag, generatorName]);
@@ -175,4 +178,29 @@ function powerProduction(file: LogisticsFile, name: Name, fuels: Fuel[], out: Lo
     }
     if (generator.recipeIds.length) out.generators.push(generator);
   }
+}
+
+/**
+ * A plant building without power output: the Xeno reactor (fuel mix in, energized compound out) or the
+ * cooling tower (takes the turbines' exhaust steam; it has no output, so it is a sink recipe).
+ */
+function plantPart(g: LogisticsFile['generators'][number], name: Name, out: LogisticsProduction) {
+  if (!g.input) return;
+  const partName = name('machines', g.id, g.name);
+  const tag = `plant:${g.id}`;
+  out.tagNames.push([tag, partName]);
+  out.machines.push(variant(g.id, g.id, partName, tag, 1));
+  out.power.push([g.id, 0]);
+  out.fluids.push(g.input.element);
+  if (g.output) out.fluids.push(g.output.element);
+  out.recipes.push(
+    toRecipe(
+      g.id,
+      partName,
+      MINUTE_MS,
+      [toRecipeIO(g.input.element, g.input.litersPerMinute)],
+      g.output ? [toRecipeIO(g.output.element, g.output.litersPerMinute)] : [],
+      [tag],
+    ),
+  );
 }

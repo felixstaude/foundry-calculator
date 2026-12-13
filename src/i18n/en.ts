@@ -106,7 +106,7 @@ export const en = {
   miningEfficiency: 'Mining Efficiency',
   pumpjackEfficiency: 'Pumpjack Efficiency',
   level: 'Level',
-  researchHint: '+10 % pumpjack output per level. Mining Efficiency does not change output per minute, so it is not listed.',
+  researchHint: 'Pumpjack Efficiency: +10 % output per level. Mining Efficiency does not change output, but lowers fracking liquid use in core mining.',
   belt: 'belt',
   belts: 'belts',
   pipe: 'pipe',
@@ -203,4 +203,8 @@ export const en = {
   powerChain: 'Supply chain',
   powerSolarNote: 'Solar: daytime output. Solar panels deliver less at night.',
   powerFailed: 'This selection cannot produce the power.',
+  coreMining: 'Core mining (fracking)',
+  coreMiningToggleHint: 'Ore vein miners in core mining need fracking liquid; the plan produces it too.',
+  coreMiningHint: 'Fracking liquid for the ore vein miners, already part of the plan. Mining Efficiency lowers the use.',
+  frackingTowers: '{count} × {name} with {towers} towers ({power})',
 };

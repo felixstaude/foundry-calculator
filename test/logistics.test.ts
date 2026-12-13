@@ -22,7 +22,7 @@ describe('logistics data', () => {
   it('normalizes and defaults missing keys', () => {
     expect(logistics.belts.map((b) => b.id)).toEqual(['slow', 'fast']);
     expect(logistics.power).toEqual({});
-    expect(normalizeLogistics({})).toEqual({ belts: [], pipes: [], miners: [], power: {} });
+    expect(normalizeLogistics({})).toEqual({ belts: [], pipes: [], miners: [], power: {}, frackingTowers: [] });
   });
 
   it('treats missing or invalid files as unavailable', () => {

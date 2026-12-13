@@ -101,7 +101,7 @@ export const de: typeof en = {
   miningEfficiency: 'Mining Efficiency',
   pumpjackEfficiency: 'Pumpjack Efficiency',
   level: 'Stufe',
-  researchHint: '+10 % Pumpjack-Ausbeute pro Stufe. Mining Efficiency ändert die Ausbeute pro Minute nicht und fehlt deshalb.',
+  researchHint: 'Pumpjack Efficiency: +10 % Ausbeute pro Stufe. Mining Efficiency ändert die Ausbeute nicht, senkt aber den Fracking-Verbrauch im Kernabbau.',
   belt: 'Band',
   belts: 'Bänder',
   pipe: 'Rohr',
@@ -193,4 +193,8 @@ export const de: typeof en = {
   powerChain: 'Zulieferkette',
   powerSolarNote: 'Solar: Leistung bei Tag. Nachts liefern Solarpaneele weniger.',
   powerFailed: 'Mit dieser Auswahl lässt sich der Strom nicht erzeugen.',
+  coreMining: 'Kernabbau (Fracking)',
+  coreMiningToggleHint: 'Erzader-Bohrer im Kernabbau brauchen Fracking-Flüssigkeit; der Plan stellt sie mit her.',
+  coreMiningHint: 'Fracking-Flüssigkeit für die Erzader-Bohrer, schon im Plan enthalten. Mining Efficiency senkt den Verbrauch.',
+  frackingTowers: '{count} × {name} mit {towers} Türmen ({power})',
 };

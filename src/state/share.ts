@@ -14,6 +14,9 @@ export const planSchema = z.object({
   belt: z.string().optional(),
   pipe: z.string().optional(),
   minerByItem: z.record(z.string(), z.string()).optional(),
+  research: z
+    .object({ mining: z.number().int().min(0).optional(), pumpjack: z.number().int().min(0).optional() })
+    .optional(),
   limits: z.record(z.string(), z.number()).optional(),
   mode: z.enum(['exact', 'maximize']).optional(),
   roundMachines: z.boolean().optional(),

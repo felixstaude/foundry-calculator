@@ -83,7 +83,7 @@ describe('planSummary', () => {
     const logistics: Logistics = {
       belts: [],
       pipes: [],
-      miners: [{ id: 'm', name: 'Drill', outputs: [{ itemId: 'ore', perMin: 25 }] }],
+      miners: [{ id: 'm', name: 'Drill', research: 'mining', outputs: [{ itemId: 'ore', perMin: 25 }] }],
       power: {},
     };
     const withLogistics = { ...data, logistics };

@@ -130,7 +130,7 @@ export function normalizeLogistics(raw: unknown): Logistics | undefined {
   return {
     belts: bySpeed(belts.map((b) => ({ id: b.id, name: b.name, perMin: b.itemsPerMinute }))),
     pipes: bySpeed(pipes.map((p) => ({ id: p.id, name: p.name, perMin: p.litersPerMinute }))),
-    miners: miners.map((m) => ({ ...m, outputs: m.outputs.map((o) => ({ itemId: o.itemId, perMin: o.perMinute })) })),
+    miners: miners.map((m) => ({ ...m, research: m.research ?? (/pumpjack/i.test(m.id) ? 'pumpjack' : 'mining'), outputs: m.outputs.map((o) => ({ itemId: o.itemId, perMin: o.perMinute })) })),
     power,
   };
 }

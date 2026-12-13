@@ -72,3 +72,29 @@ describe('plan selections in share links', () => {
     expect(decodeShared(encodeShared(state))).toEqual(state);
   });
 });
+
+describe('efficiency research', () => {
+  const pumpjacks = normalizeLogistics({
+    miners: [
+      { id: '_base_pumpjack_i', name: 'Pumpjack I', outputs: [{ itemId: 'oil', perMinute: 100 }] },
+      { id: 'scoop', name: 'Scoop', research: 'pumpjack', outputs: [{ itemId: 'tar', perMinute: 10 }] },
+    ],
+  })!;
+
+  it('infers the research kind from the id unless given', () => {
+    expect(logistics.miners.map((m) => m.research)).toEqual(['mining', 'mining', 'mining']);
+    expect(pumpjacks.miners.map((m) => m.research)).toEqual(['pumpjack', 'pumpjack']);
+  });
+
+  it('adds 10 % output per level to the matching miners only', () => {
+    // 60 ore/min from the big drill; level 5 gives 90/min, so 180/min needs 2.
+    expect(minersFor(logistics, plan({ research: { mining: 5 } }), 'ore', 180)?.count).toBeCloseTo(2);
+    expect(minersFor(logistics, plan({ research: { pumpjack: 5 } }), 'ore', 180)?.count).toBeCloseTo(3);
+    expect(minersFor(pumpjacks, plan({ research: { pumpjack: 10 } }), 'oil', 400)?.count).toBeCloseTo(2);
+  });
+
+  it('survives a share link', () => {
+    const p = plan({ research: { mining: 3, pumpjack: 1 } });
+    expect(decodeShared(encodeShared({ plan: p }))?.plan.research).toEqual({ mining: 3, pumpjack: 1 });
+  });
+});

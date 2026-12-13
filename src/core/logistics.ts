@@ -1,7 +1,7 @@
 import type { Carrier, ItemId, Logistics, Miner } from './model';
 import type { Plan } from './plan';
 
-type Selection = Pick<Plan, 'belt' | 'pipe' | 'minerByItem'>;
+type Selection = Pick<Plan, 'belt' | 'pipe' | 'minerByItem' | 'research'>;
 
 /** The chosen tier, or the fastest when nothing (or an unknown id) is chosen. Lists are sorted slowest first. */
 const pick = (list: Carrier[], id: string | undefined) => list.find((c) => c.id === id) ?? list.at(-1);
@@ -22,6 +22,10 @@ export function carriersNeeded(
 
 const outputOf = (miner: Miner, itemId: ItemId) => miner.outputs.find((o) => o.itemId === itemId)?.perMin ?? 0;
 
+/** Output multiplier from the endless efficiency research: +10 % per level. */
+export const researchBonus = (miner: Miner, research: Selection['research']) =>
+  1 + 0.1 * Math.max(0, research?.[miner.research] ?? 0);
+
 /** Miners that output an item, fastest first. */
 export function minersOf(l: Logistics, itemId: ItemId): Miner[] {
   return l.miners.filter((m) => outputOf(m, itemId) > 0).sort((a, b) => outputOf(b, itemId) - outputOf(a, itemId));
@@ -41,5 +45,5 @@ export function minersFor(
 ): MinerCount | undefined {
   const options = minersOf(l, itemId);
   const miner = options.find((m) => m.id === plan.minerByItem?.[itemId]) ?? options[0];
-  return miner && { miner, count: perMin / outputOf(miner, itemId) };
+  return miner && { miner, count: perMin / (outputOf(miner, itemId) * researchBonus(miner, plan.research)) };
 }

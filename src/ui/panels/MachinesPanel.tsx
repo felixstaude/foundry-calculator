@@ -69,8 +69,8 @@ export function MachinesPanel() {
       </label>
       <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.research}</h3>
       <div className="space-y-1.5">
-        <LevelInput label={t.miningEfficiency} value={plan.research?.mining ?? 0} onChange={(v) => setResearch('mining', v)} />
-        <LevelInput label={t.pumpjackEfficiency} value={plan.research?.pumpjack ?? 0} onChange={(v) => setResearch('pumpjack', v)} />
+        <LevelInput label={data.researchNames?.get('_base_mining_efficiency') ?? t.miningEfficiency} value={plan.research?.mining ?? 0} onChange={(v) => setResearch('mining', v)} />
+        <LevelInput label={data.researchNames?.get('_base_pumpjack_efficiency') ?? t.pumpjackEfficiency} value={plan.research?.pumpjack ?? 0} onChange={(v) => setResearch('pumpjack', v)} />
       </div>
       <p className="mt-1 text-xs text-zinc-500">{t.researchHint}</p>
     </Section>

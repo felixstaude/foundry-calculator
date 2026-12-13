@@ -50,6 +50,8 @@ export const indexFileSchema = z.object({
   ),
 });
 
+const flowPerMinute = z.object({ element: z.string(), litersPerMinute: z.number().positive() });
+
 /** Optional per-version file with belt/pipe throughput, miner output and power. See docs/logistics-format.md. */
 export const logisticsFileSchema = z.object({
   belts: z.array(z.object({ id: z.string(), name: z.string(), itemsPerMinute: z.number().positive() })).default([]),
@@ -101,6 +103,33 @@ export const logisticsFileSchema = z.object({
         outputsPerMinute: z.array(z.object({ element: z.string(), litersPerMinute: z.number().positive() })).default([]),
         configurations: z.array(z.object({ modules: z.number(), speed: z.number().positive() })).default([]),
         powerKW: z.number().nullish(),
+      }),
+    )
+    .default([]),
+  /** Fuel boilers: water in, steam out, burning solid fuel at fuelKW. */
+  boilers: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        input: flowPerMinute,
+        output: flowPerMinute,
+        fuelKW: z.number().positive(),
+      }),
+    )
+    .default([]),
+  /** Power sources. outputKW per building; input/residual fluids per minute; efficiency for fuel burners. */
+  generators: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        type: z.string(),
+        outputKW: z.number().nullish(),
+        efficiency: z.number().nullish(),
+        lockedItem: z.string().nullish(),
+        input: flowPerMinute.nullish(),
+        residual: flowPerMinute.nullish(),
       }),
     )
     .default([]),

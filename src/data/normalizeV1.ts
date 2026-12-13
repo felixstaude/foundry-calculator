@@ -1,6 +1,6 @@
-import { logisticsProduction } from './logisticsRecipes';
+import { logisticsProduction, type Fuel } from './logisticsRecipes';
 import { logisticsFileSchema } from './schema';
-import { HAND_TAG, type GameData, type Machine, type Recipe } from '../core/model';
+import { HAND_TAG, POWER_ITEM, type GameData, type Machine, type Recipe } from '../core/model';
 import type { V1Files } from './files';
 import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
 import {
@@ -39,7 +39,8 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
   const name = localizer(files, lang);
   const recipesFile = v1RecipesSchema.parse(files.recipes);
   const machinesFile = v1MachinesSchema.parse(files.machines);
-  const items = new Map(v1ItemsSchema.parse(files.items).items.map((i) => [i.identifier, i.name]));
+  const itemList = v1ItemsSchema.parse(files.items).items;
+  const items = new Map(itemList.map((i) => [i.identifier, i.name]));
   const elements = new Map(v1ElementsSchema.parse(files.elements).elements.map((e) => [e.identifier, e.name]));
   const tags = v1TagsSchema.parse(files.tags).tags;
   const research = v1ResearchSchema.parse(files.research);
@@ -96,12 +97,37 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
 
   // Blast furnace and air/hot air converters become recipes, so molten metals are no longer raw resources.
   const parsedLogistics = logistics ? logisticsFileSchema.safeParse(files.logistics) : undefined;
-  const extra = logisticsProduction(parsedLogistics?.success ? parsedLogistics.data : undefined, lang, (s, id, fb) => name(s as Section, id, fb));
+  const fuels: Fuel[] = itemList.flatMap((i) =>
+    i.fuel
+      ? [
+          {
+            itemId: i.identifier,
+            name: name('items', i.identifier, i.name),
+            kJ: i.fuel.fuelValueKJ,
+            ...(i.fuel.residualItem && { residual: { itemId: i.fuel.residualItem, count: i.fuel.residualCount ?? 1 } }),
+          },
+        ]
+      : [],
+  );
+  const extra = logisticsProduction(
+    parsedLogistics?.success ? parsedLogistics.data : undefined,
+    lang,
+    (s, id, fb) => name(s as Section, id, fb),
+    fuels,
+  );
   recipes.push(...extra.recipes);
   machines.push(...extra.machines);
   for (const f of extra.fluids) fluids.add(f);
   for (const [tag, tagName] of extra.tagNames) if (!tagNames.has(tag)) tagNames.set(tag, tagName);
   for (const [id, kw] of extra.power) power.set(id, kw);
+
+  // Turbines run on whatever makes their steam: boilers (one recipe per fuel) or geothermal vents.
+  for (const g of extra.generators) {
+    if (!g.inputItem) continue;
+    for (const r of recipes) {
+      if (r.outputs.some((o) => o.itemId === g.inputItem)) g.supplies.push({ recipeId: r.id, name: r.name });
+    }
+  }
 
   return assembleGameData({
     version: files.version,
@@ -109,8 +135,15 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     machines,
     tagNames,
     fluids,
-    itemName: (id) => (fluids.has(id) ? name('elements', id, elements.get(id)) : name('items', id, items.get(id))),
-    extras: { logistics, power, unlockedBy, researchNames },
+    itemName: (id) =>
+      id === POWER_ITEM
+        ? lang === 'de'
+          ? 'Strom (kW)'
+          : 'Power (kW)'
+        : fluids.has(id)
+          ? name('elements', id, elements.get(id))
+          : name('items', id, items.get(id)),
+    extras: { logistics, power, unlockedBy, researchNames, ...(extra.generators.length && { generators: extra.generators }) },
   });
 }
 

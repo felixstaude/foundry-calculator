@@ -1,4 +1,4 @@
-import { inputsFor, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
+import { inputsFor, POWER_TAG_PREFIX, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
 import type { Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
 import { targetProducer, targetRates } from './targets';
@@ -103,6 +103,7 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
   const recipes: Problem['recipes'] = [];
   for (const recipe of data.recipes.values()) {
     if (disabled.has(recipe.id)) continue;
+    if (!powerRecipeAllowed(recipe, plan)) continue;
     const machine = machineFor(data, plan, recipe);
     if (!machine) continue;
     if (isHandMachine(machine) && !plan.allowHandCrafting) continue;
@@ -164,6 +165,12 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
     'End',
   ].join('\n');
   return { lp, recipes, itemIds };
+}
+
+/** Generator recipes only run for the power calculator's chosen plant type. */
+function powerRecipeAllowed(recipe: Recipe, plan: Plan): boolean {
+  const tag = recipe.tags.find((t) => t.startsWith(POWER_TAG_PREFIX));
+  return !tag || tag.slice(POWER_TAG_PREFIX.length) === plan.powerSource;
 }
 
 /** Limits on known items with a finite, non-negative value. */

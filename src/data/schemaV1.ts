@@ -30,7 +30,16 @@ export const v1RecipesSchema = z.object({
   ),
 });
 
-export const v1ItemsSchema = z.object({ items: z.array(named) });
+export const v1ItemsSchema = z.object({
+  items: z.array(
+    named.extend({
+      fuel: z
+        .object({ fuelValueKJ: z.number().positive(), residualItem: z.string().nullish(), residualCount: z.number().nullish() })
+        .nullish()
+        .catch(null),
+    }),
+  ),
+});
 export const v1ElementsSchema = z.object({ elements: z.array(named) });
 export const v1TagsSchema = z.object({ tags: z.array(named) });
 

@@ -17,7 +17,20 @@ import {
 import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
 import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power';
+export type PowerUnit = 'kW' | 'MW' | 'GW';
+
+/** Input of the separate power calculator: how much power, from which plant type, running on what. */
+export interface PowerCalc {
+  value: number;
+  unit: PowerUnit;
+  /** Generator building id. Undefined = first available. */
+  source?: string;
+  /** Recipe id of the chosen fuel or steam supply. Undefined = cheapest. */
+  supply?: string;
+}
+
+export const POWER_UNIT_KW: Record<PowerUnit, number> = { kW: 1, MW: 1e3, GW: 1e6 };
 
 export interface AppState {
   /** Selected game data version, e.g. "v0.6.0.26518". Undefined = latest. */
@@ -35,6 +48,8 @@ export interface AppState {
   tab: TabId;
   /** Search text of the recipes tab, so other views can jump to an item there. */
   recipeQuery: string;
+  powerCalc: PowerCalc;
+  setPowerCalc(fn: (p: PowerCalc) => PowerCalc): void;
 
   setTab(tab: TabId): void;
   setRecipeQuery(query: string): void;
@@ -83,6 +98,17 @@ const browserLang = (): Lang =>
 const initialLang = browserLang();
 const initialFactory = createFactory(firstFactoryName(initialLang));
 
+const savedPowerCalc = (persisted: unknown): PowerCalc | undefined => {
+  const p = (persisted as { powerCalc?: Partial<PowerCalc> } | undefined)?.powerCalc;
+  if (!p || typeof p.value !== 'number' || !Number.isFinite(p.value) || !(p.unit && p.unit in POWER_UNIT_KW)) return undefined;
+  return {
+    value: p.value,
+    unit: p.unit,
+    ...(typeof p.source === 'string' && { source: p.source }),
+    ...(typeof p.supply === 'string' && { supply: p.supply }),
+  };
+};
+
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 export const useStore = create<AppState>()(
@@ -96,6 +122,8 @@ export const useStore = create<AppState>()(
       history: {},
       tab: 'overview',
       recipeQuery: '',
+      powerCalc: { value: 100, unit: 'MW' },
+      setPowerCalc: (fn) => set((s) => ({ powerCalc: fn(s.powerCalc) })),
 
       setTab: (tab) => set({ tab }),
       setRecipeQuery: (recipeQuery) => set({ recipeQuery }),
@@ -197,7 +225,13 @@ export const useStore = create<AppState>()(
     {
       name: 'foundry-calculator',
       version: PERSIST_VERSION,
-      partialize: (s) => ({ version: s.version, lang: s.lang, factories: syncedFactories(s), activeId: s.activeId }),
+      partialize: (s) => ({
+        version: s.version,
+        lang: s.lang,
+        factories: syncedFactories(s),
+        activeId: s.activeId,
+        powerCalc: s.powerCalc,
+      }),
       migrate: (persisted, fromVersion) => migratePersisted(persisted, fromVersion, firstFactoryName),
       merge: (persisted, current) => {
         const saved = persisted
@@ -207,6 +241,7 @@ export const useStore = create<AppState>()(
           ...current,
           version: saved.version ?? current.version,
           lang: saved.lang ?? current.lang,
+          powerCalc: savedPowerCalc(persisted) ?? current.powerCalc,
           factories: saved.factories,
           activeId: saved.activeId,
           history: {},

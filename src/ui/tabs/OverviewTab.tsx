@@ -7,6 +7,7 @@ import { useStore } from '../../state/store';
 import { Badge } from '../components/Badge';
 import { ItemLink } from '../components/ItemLink';
 import { LimitInput } from '../components/LimitInput';
+import { MachineIcon } from '../components/MachineIcon';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { formatUtilization, useFormat } from '../format';
@@ -161,7 +162,12 @@ export function OverviewTab({ result }: { result: SolveResult }) {
             <tbody>
               {machines.map((m) => (
                 <tr key={m.id} className="border-t border-zinc-800/70">
-                  <td className={td}>{m.name}</td>
+                  <td className={td}>
+                    <span className="flex items-center gap-2">
+                      <MachineIcon gameId={data.machines.get(m.id)?.gameId} />
+                      {m.name}
+                    </span>
+                  </td>
                   <td className={`${td} text-right tabular-nums`}>
                     <span className="font-medium">{f.num(m.built)}</span>
                     {!roundMachines && Math.abs(m.exact - m.built) > 1e-6 && (
@@ -177,7 +183,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
           </table>
         </Card>
 
-        <Card title={t.resourcesNeeded}>
+        <Card title={t.resourcesNeeded} className="xl:order-first xl:col-span-2">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>

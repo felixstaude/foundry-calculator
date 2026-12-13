@@ -1,6 +1,6 @@
 import { logisticsProduction, type Fuel } from './logisticsRecipes';
 import { logisticsFileSchema } from './schema';
-import { HAND_TAG, POWER_ITEM, type GameData, type Machine, type Recipe } from '../core/model';
+import { HAND_TAG, POWER_ITEM, type GameData, type Logistics, type Machine, type Recipe } from '../core/model';
 import type { V1Files } from './files';
 import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
 import {
@@ -91,7 +91,7 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     ...research.explorationUnlocks.map((x) => [x.identifier, name('explorationUnlocks', x.identifier, x.title)] as const),
   ]);
 
-  const logistics = normalizeLogistics(files.logistics);
+  const logistics = localizeLogistics(normalizeLogistics(files.logistics), name);
   // machines.json has 0 kW for some buildings (research server, air intake, hot air stove); logistics.json carries the real values.
   for (const [id, kw] of Object.entries(logistics?.power ?? {})) if (power.has(id)) power.set(id, kw);
 
@@ -129,7 +129,9 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     }
   }
   // A turbine whose steam nothing makes (reactor chain incomplete in the data) would only import it.
-  extra.generators = extra.generators.filter((g) => !g.inputItem || g.supplies.length > 0);
+  extra.generators = extra.generators
+    .filter((g) => !g.inputItem || g.supplies.length > 0)
+    .sort((a, b) => a.outputKW - b.outputKW);
 
   return assembleGameData({
     version: files.version,
@@ -167,4 +169,17 @@ function handMachines(file: V1Recipes, name: string) {
     }
   }
   return [...found.values()];
+}
+
+/** logistics.json names are English; belts, pipes and miners are items in the game, fracking towers buildings. */
+function localizeLogistics(l: Logistics | undefined, name: Lookup): Logistics | undefined {
+  if (!l) return l;
+  const item = <T extends { id: string; name: string }>(x: T): T => ({ ...x, name: name('items', x.id, x.name) });
+  return {
+    ...l,
+    belts: l.belts.map(item),
+    pipes: l.pipes.map(item),
+    miners: l.miners.map(item),
+    frackingTowers: l.frackingTowers?.map((x) => ({ ...x, name: name('machines', x.id, x.name) })),
+  };
 }

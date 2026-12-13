@@ -194,7 +194,7 @@ export const de: typeof en = {
   powerSolarNote: 'Solar: Leistung bei Tag. Nachts liefern Solarpaneele weniger.',
   powerFailed: 'Mit dieser Auswahl lässt sich der Strom nicht erzeugen.',
   coreMining: 'Kernabbau (Fracking)',
-  coreMiningToggleHint: 'Erzader-Bohrer im Kernabbau brauchen Fracking-Flüssigkeit; der Plan stellt sie mit her.',
-  coreMiningHint: 'Fracking-Flüssigkeit für die Erzader-Bohrer, schon im Plan enthalten. Mining Efficiency senkt den Verbrauch.',
+  coreMiningToggleHint: 'Erzaderschürfer im Kernabbau brauchen Fracking-Flüssigkeit; der Plan stellt sie mit her.',
+  coreMiningHint: 'Fracking-Flüssigkeit für die Erzaderschürfer, schon im Plan enthalten. Mining Efficiency senkt den Verbrauch.',
   frackingTowers: '{count} × {name} mit {towers} Türmen ({power})',
 };

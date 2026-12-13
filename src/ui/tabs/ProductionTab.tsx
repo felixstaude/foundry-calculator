@@ -6,6 +6,7 @@ import { useStore } from '../../state/store';
 import { FlowList } from '../components/FlowList';
 import { ItemIcon } from '../components/ItemIcon';
 import { ItemLink } from '../components/ItemLink';
+import { MachineIcon } from '../components/MachineIcon';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { formatUtilization, useFormat } from '../format';
@@ -80,22 +81,25 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
         </div>
       </td>
       <td className="px-3 py-2">
-        {options.length > 1 ? (
-          <select
-            aria-label={`${t.machineFor} ${recipe.name}`}
-            className="max-w-48 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1"
-            value={run.machineId}
-            onChange={(e) => setRecipeMachine(recipe.id, e.target.value)}
-          >
-            {options.map((m) => (
-              <option key={m.id} value={m.id}>
-                {isHandMachine(m) ? t.handCrafting : `${m.name} (×${m.speed})`}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <span className="text-zinc-300">{data.machines.get(run.machineId)?.name ?? run.machineId}</span>
-        )}
+        <div className="flex items-center gap-2">
+          <MachineIcon gameId={data.machines.get(run.machineId)?.gameId} />
+          {options.length > 1 ? (
+            <select
+              aria-label={`${t.machineFor} ${recipe.name}`}
+              className="max-w-48 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1"
+              value={run.machineId}
+              onChange={(e) => setRecipeMachine(recipe.id, e.target.value)}
+            >
+              {options.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {isHandMachine(m) ? t.handCrafting : `${m.name} (×${m.speed})`}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <span className="text-zinc-300">{data.machines.get(run.machineId)?.name ?? run.machineId}</span>
+          )}
+        </div>
       </td>
       <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
         {roundMachines ? <WholeMachines exact={run.machines} /> : <span className="text-base font-semibold">{f.machines(run.machines)}</span>}

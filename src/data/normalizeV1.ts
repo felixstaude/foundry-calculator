@@ -1,3 +1,5 @@
+import { logisticsProduction } from './logisticsRecipes';
+import { logisticsFileSchema } from './schema';
 import { HAND_TAG, type GameData, type Machine, type Recipe } from '../core/model';
 import type { V1Files } from './files';
 import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
@@ -91,6 +93,15 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
   const logistics = normalizeLogistics(files.logistics);
   // machines.json has 0 kW for some buildings (research server, air intake, hot air stove); logistics.json carries the real values.
   for (const [id, kw] of Object.entries(logistics?.power ?? {})) if (power.has(id)) power.set(id, kw);
+
+  // Blast furnace and air/hot air converters become recipes, so molten metals are no longer raw resources.
+  const parsedLogistics = logistics ? logisticsFileSchema.safeParse(files.logistics) : undefined;
+  const extra = logisticsProduction(parsedLogistics?.success ? parsedLogistics.data : undefined, lang, (s, id, fb) => name(s as Section, id, fb));
+  recipes.push(...extra.recipes);
+  machines.push(...extra.machines);
+  for (const f of extra.fluids) fluids.add(f);
+  for (const [tag, tagName] of extra.tagNames) if (!tagNames.has(tag)) tagNames.set(tag, tagName);
+  for (const [id, kw] of extra.power) power.set(id, kw);
 
   return assembleGameData({
     version: files.version,

@@ -1,5 +1,5 @@
 import { craftsPerMinute, machineFor } from './machines';
-import type { GameData, Item, ItemId, Machine, Recipe } from './model';
+import { inputsFor, type GameData, type Item, type ItemId, type Machine, type Recipe } from './model';
 import type { Plan } from './plan';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -27,7 +27,7 @@ export function recipeRates(data: GameData, plan: Plan, recipe: Recipe): RecipeR
   const cpm = machine ? craftsPerMinute(recipe, machine) : 0;
   const map = (list: Recipe['inputs']) =>
     list.map((io) => ({ itemId: io.itemId, perCraft: io.amount, perMin: io.amount * cpm }));
-  return { machine, craftsPerMin: cpm, inputs: map(recipe.inputs), outputs: map(recipe.outputs) };
+  return { machine, craftsPerMin: cpm, inputs: map(machine ? inputsFor(recipe, machine.id) : recipe.inputs), outputs: map(recipe.outputs) };
 }
 
 export type CodexFilter = 'all' | 'raw' | 'fluid' | 'plan';

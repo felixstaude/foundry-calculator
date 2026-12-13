@@ -43,7 +43,16 @@ export interface Recipe {
   tags: Tag[];
   /** Only craftable by hand (tag "character"). */
   handOnly: boolean;
+  /**
+   * Extra inputs per craft that depend on the machine variant, e.g. blast furnace hot air:
+   * more towers raise speed by 25 % each but hot air only by 12.5 %.
+   */
+  machineInputs?: Record<MachineId, RecipeIO[]>;
 }
+
+/** All inputs per craft when the recipe runs in this machine. */
+export const inputsFor = (recipe: Recipe, machineId: MachineId): RecipeIO[] =>
+  recipe.machineInputs?.[machineId] ? [...recipe.inputs, ...recipe.machineInputs[machineId]] : recipe.inputs;
 
 /** A belt or pipe tier. perMin is items (belts) or liters (pipes) per minute. */
 export interface Carrier {

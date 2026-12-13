@@ -139,7 +139,7 @@ export function assembleGameData({ version, recipes: list, machines: machineList
       push(producers, o.itemId, recipe.id);
       allItems.add(o.itemId);
     }
-    for (const i of recipe.inputs) {
+    for (const i of [...recipe.inputs, ...Object.values(recipe.machineInputs ?? {}).flat()]) {
       push(consumers, i.itemId, recipe.id);
       allItems.add(i.itemId);
     }
@@ -223,7 +223,7 @@ export function findResources(recipes: Map<string, Recipe>, producers: Map<strin
     for (let changed = true; changed; ) {
       changed = false;
       for (const recipe of recipes.values()) {
-        if (recipe.inputs.length === 0 || !recipe.inputs.every((i) => isBase(i.itemId))) continue;
+        if (!recipe.inputs.every((i) => isBase(i.itemId))) continue;
         for (const o of recipe.outputs) {
           if (craftable.has(o.itemId)) continue;
           craftable.add(o.itemId);

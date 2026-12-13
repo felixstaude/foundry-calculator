@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { germanUi, mockData } from './mockData';
 
@@ -122,6 +123,21 @@ test('shows belts and miners when logistics data exists', async ({ page }) => {
 
   await page.getByRole('tab', { name: 'Graph' }).click();
   await expect(page.getByText('Technum-Stäbe 240/min · 2 × Test Belt A')).toBeVisible({ timeout: 15000 });
+});
+
+test('blast furnace from logistics data replaces molten metal imports', async ({ page }) => {
+  const draft = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
+  await mockData(page, { logistics: draft });
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Technum-Stäbe');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'Produktion' }).click();
+  const furnaceRow = page.getByRole('row', { name: /Hochofen: Technum/ });
+  await expect(furnaceRow).toBeVisible();
+  await expect(furnaceRow.getByRole('combobox')).toHaveValue('_base_blast_furnace_base_1#5');
+  await expect(page.getByRole('row', { name: /Luftansaugung/ })).toBeVisible();
+  await page.getByLabel('Maschinenstufe für Hochofen').selectOption('_base_blast_furnace_base_1#2');
+  await expect(furnaceRow.getByRole('combobox')).toHaveValue('_base_blast_furnace_base_1#2');
 });
 
 test('maximize mode scales targets to the resource limits', async ({ page }) => {

@@ -65,6 +65,43 @@ export const logisticsFileSchema = z.object({
     .default([]),
   /** kW per machine or miner id. */
   power: z.record(z.string(), z.number()).default({}),
+  /** Blast furnace modes are recipes per minute at speed 1; tower count sets speed and hot air use. */
+  blastFurnace: z
+    .object({
+      furnaces: z.array(
+        z.object({
+          id: z.string(),
+          name: z.string(),
+          hotAir: z.object({ element: z.string() }),
+          configurations: z.array(
+            z.object({ towers: z.number(), speed: z.number().positive(), hotAirLitersPerMinute: z.number().nonnegative() }),
+          ),
+          powerKW: z.number().nullish(),
+        }),
+      ),
+      modes: z.array(
+        z.object({
+          identifier: z.string(),
+          name: z.string(),
+          inputsPerMinute: z.array(z.object({ item: z.string(), perMinute: z.number().positive() })).default([]),
+          fluidOutputsPerMinute: z.array(z.object({ element: z.string(), litersPerMinute: z.number().positive() })).default([]),
+        }),
+      ),
+    })
+    .optional(),
+  /** Air intakes and hot air stoves: fluids per minute at speed 1; module count sets speed. */
+  resourceConverters: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        inputsPerMinute: z.array(z.object({ element: z.string(), litersPerMinute: z.number().positive() })).default([]),
+        outputsPerMinute: z.array(z.object({ element: z.string(), litersPerMinute: z.number().positive() })).default([]),
+        configurations: z.array(z.object({ modules: z.number(), speed: z.number().positive() })).default([]),
+        powerKW: z.number().nullish(),
+      }),
+    )
+    .default([]),
 });
 
 export type RecipesFile = z.infer<typeof recipesFileSchema>;

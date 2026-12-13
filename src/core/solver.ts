@@ -1,4 +1,4 @@
-import type { GameData, ItemId, Machine, Recipe, RecipeId } from './model';
+import { inputsFor, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
 import type { Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
 import { targetProducer, targetRates } from './targets';
@@ -114,9 +114,9 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
   const itemIds = [...data.items.keys()];
   const rowIndex = new Map(itemIds.map((id, i) => [id, i]));
   const rows: Map<string, number>[] = itemIds.map(() => new Map());
-  for (const { recipe, col } of recipes) {
+  for (const { recipe, machine, col } of recipes) {
     for (const o of recipe.outputs) add(rows[rowIndex.get(o.itemId)!], col, o.amount);
-    for (const i of recipe.inputs) add(rows[rowIndex.get(i.itemId)!], col, -i.amount);
+    for (const i of inputsFor(recipe, machine.id)) add(rows[rowIndex.get(i.itemId)!], col, -i.amount);
   }
 
   const obj: string[] = [];
@@ -147,7 +147,8 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
         }
       }
     }
-    if (!maximize) obj.push(term(COSTS.surplus, `w${i}`));
+    // Fluids count in liters, so the same per-unit surplus cost would weigh them far too heavily.
+    if (!maximize) obj.push(term(item.isFluid ? COSTS.surplus * COSTS.rawFluid : COSTS.surplus, `w${i}`));
     lhs.push(term(-1, `w${i}`));
     const rate = targets.get(id) ?? 0;
     if (maximize && rate > 0) cons.push(` c${i}: ${[...lhs, term(-rate, 'k')].join('\n ')} = 0`);
@@ -243,7 +244,7 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
       machineId: machine.id,
       craftsPerMin: x,
       machines: x / craftsPerMinute(recipe, machine),
-      inputs: recipe.inputs.map((i) => ({ itemId: i.itemId, perMin: i.amount * x })),
+      inputs: inputsFor(recipe, machine.id).map((i) => ({ itemId: i.itemId, perMin: i.amount * x })),
       outputs: recipe.outputs.map((o) => ({ itemId: o.itemId, perMin: o.amount * x })),
     };
     runs.push(run);

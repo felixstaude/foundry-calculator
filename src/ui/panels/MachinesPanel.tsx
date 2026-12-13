@@ -16,6 +16,9 @@ export function MachinesPanel() {
   const setAllowHandCrafting = useStore((s) => s.setAllowHandCrafting);
   const setBelt = useStore((s) => s.setBelt);
   const setPipe = useStore((s) => s.setPipe);
+  const updatePlan = useStore((s) => s.updatePlan);
+  const setResearch = (key: 'mining' | 'pumpjack', level: number) =>
+    updatePlan((p) => ({ ...p, research: { ...p.research, [key]: level } }));
   const logistics = data.logistics;
 
   const tags = useMemo(
@@ -64,6 +67,12 @@ export function MachinesPanel() {
         />
         {t.allowHandCrafting}
       </label>
+      <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.research}</h3>
+      <div className="space-y-1.5">
+        <LevelInput label={t.miningEfficiency} value={plan.research?.mining ?? 0} onChange={(v) => setResearch('mining', v)} />
+        <LevelInput label={t.pumpjackEfficiency} value={plan.research?.pumpjack ?? 0} onChange={(v) => setResearch('pumpjack', v)} />
+      </div>
+      <p className="mt-1 text-xs text-zinc-500">{t.researchHint}</p>
     </Section>
   );
 }
@@ -87,6 +96,28 @@ function CarrierSelect(props: { label: string; list: Carrier[]; value?: Carrier;
           </option>
         ))}
       </select>
+    </label>
+  );
+}
+
+function LevelInput(props: { label: string; value: number; onChange(level: number): void }) {
+  const t = useT();
+  return (
+    <label className="flex items-center justify-between gap-2 text-sm">
+      <span className="truncate text-zinc-300">{props.label}</span>
+      <span className="flex items-center gap-1.5 text-xs text-zinc-500">
+        {t.level}
+        <input
+          type="number"
+          min={0}
+          step={1}
+          aria-label={props.label}
+          className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-right text-sm text-zinc-100"
+          value={props.value}
+          onChange={(e) => props.onChange(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
+        />
+        <span className="w-12 text-right tabular-nums">+{props.value * 10} %</span>
+      </span>
     </label>
   );
 }

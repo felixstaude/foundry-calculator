@@ -24,6 +24,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
   const toggleInput = useStore((s) => s.toggleInput);
   const addTarget = useStore((s) => s.addTarget);
   const minerByItem = useStore((s) => s.plan.minerByItem);
+  const research = useStore((s) => s.plan.research);
   const setMiner = useStore((s) => s.setMiner);
   const carriers = useCarriers();
   const logistics = data.logistics;
@@ -72,11 +73,11 @@ export function OverviewTab({ result }: { result: SolveResult }) {
       imported
         .filter((b) => !inputs.includes(b.itemId))
         .flatMap((b) => {
-          const m = minersFor(logistics, { minerByItem }, b.itemId, b.imported);
+          const m = minersFor(logistics, { minerByItem, research }, b.itemId, b.imported);
           return m ? [[b.itemId, m] as const] : [];
         }),
     );
-  }, [logistics, imported, inputs, minerByItem]);
+  }, [logistics, imported, inputs, minerByItem, research]);
   const totalMiners = [...mining.values()].reduce((s, m) => s + Math.ceil(m.count - 1e-6), 0);
   const achieved = result.items.filter((b) => b.target > 0);
   const warningText = (w: Warning) => {

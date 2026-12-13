@@ -54,7 +54,11 @@ export interface Miner {
   id: string;
   name: string;
   outputs: { itemId: ItemId; perMin: number }[];
+  /** Which endless research boosts this miner: Mining Efficiency or Pumpjack Efficiency (+10 % per level). */
+  research: MinerResearch;
 }
+
+export type MinerResearch = 'mining' | 'pumpjack';
 
 /** Belts, pipes and miners, from the optional logistics.json. Lists are sorted slowest first. */
 export interface Logistics {

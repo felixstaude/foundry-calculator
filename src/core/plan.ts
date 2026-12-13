@@ -27,6 +27,8 @@ export interface Plan {
   pipe?: string;
   /** Miner chosen per raw item. Default: fastest miner that outputs it. */
   minerByItem?: Record<ItemId, string>;
+  /** Levels of the endless Mining Efficiency and Pumpjack Efficiency research (+10 % output per level). */
+  research?: { mining?: number; pumpjack?: number };
   /** Upper bound per minute on the supply of an item from outside (usually a raw resource). */
   limits?: Record<ItemId, number>;
   /** 'maximize': target rates are ratios, scaled up as far as the limits allow. Default 'exact'. */

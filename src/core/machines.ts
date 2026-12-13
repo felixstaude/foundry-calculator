@@ -16,7 +16,7 @@ export function machinesForRecipe(data: GameData, recipe: Recipe): Machine[] {
 export function machineFor(data: GameData, plan: Plan, recipe: Recipe): Machine | undefined {
   const options = machinesForRecipe(data, recipe);
   const override = plan.recipeMachine[recipe.id];
-  const chosen = override ? options.find((m) => m.id === override) : undefined;
+  const chosen = override ? options.find((m) => isMachine(m, override)) : undefined;
   if (chosen) return chosen;
 
   const tag = recipe.tags.find((t) => t !== HAND_TAG && data.machinesByTag.has(t));
@@ -27,10 +27,16 @@ export function machineFor(data: GameData, plan: Plan, recipe: Recipe): Machine 
 export function defaultMachineForTag(data: GameData, plan: Plan, tag: string): Machine | undefined {
   const list = data.machinesByTag.get(tag) ?? [];
   const picked = plan.tagMachine[tag];
-  return list.find((m) => m.id === picked) ?? list[list.length - 1];
+  return list.find((m) => isMachine(m, picked)) ?? list[list.length - 1];
 }
+
+const isMachine = (m: Machine, id: string | undefined) => m.id === id || (!!id && !!m.aliases?.includes(id));
 
 export const isHandMachine = (m: Machine) => m.tags.includes(HAND_TAG);
 
 /** Crafts per minute of one machine running this recipe. */
 export const craftsPerMinute = (recipe: Recipe, machine: Machine) => (60000 / recipe.timeMs) * machine.speed;
+
+/** kW of the machines a run needs (whole machines if asked); hand crafting and machines without power data use none. */
+export const runPowerKW = (data: GameData, machineId: string, machines: number, whole = false) =>
+  (data.power?.get(machineId) ?? 0) * (whole ? Math.ceil(machines - 1e-6) : machines);

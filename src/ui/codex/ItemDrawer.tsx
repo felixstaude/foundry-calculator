@@ -189,6 +189,7 @@ function RecipeBlock({ recipe, current, inUse, toggle }: { recipe: Recipe; curre
   const rates = recipeRates(data, plan, recipe);
   const options = machinesForRecipe(data, recipe);
   const machineLabel = (m: (typeof options)[number]) => (isHandMachine(m) ? t.handCrafting : m.name);
+  const unlocks = (data.unlockedBy?.get(recipe.id) ?? []).map((id) => data.researchNames?.get(id) ?? id);
 
   return (
     <li className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-3 py-2">
@@ -218,6 +219,11 @@ function RecipeBlock({ recipe, current, inUse, toggle }: { recipe: Recipe; curre
           </span>
         ))}
       </div>
+      {unlocks.length > 0 && (
+        <div className="mt-0.5 text-xs text-zinc-500">
+          {t.unlockedBy}: <span className="text-zinc-400">{unlocks.join(', ')}</span>
+        </div>
+      )}
       <div className={`mt-2 grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2 ${disabled ? 'opacity-60' : ''}`}>
         <IOColumn title={t.ingredients} list={recipe.inputs} cpm={rates.craftsPerMin} current={current} />
         <IOColumn title={t.products} list={recipe.outputs} cpm={rates.craftsPerMin} current={current} />

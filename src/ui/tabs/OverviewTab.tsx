@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { minersFor, minersOf, type MinerCount } from '../../core/logistics';
+import { runPowerKW } from '../../core/machines';
 import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -52,6 +53,8 @@ export function OverviewTab({ result }: { result: SolveResult }) {
       .sort((a, b) => b.built - a.built);
   }, [result, data]);
   const totalBuilt = machines.reduce((s, m) => s + m.built, 0);
+  // Same counting as the production table: exact machines, or whole ones when rounding is on.
+  const totalPower = result.runs.reduce((s, r) => s + runPowerKW(data, r.machineId, r.machines, roundMachines), 0);
 
   // Limited items stay listed when the plan no longer uses them, so their limit can be changed back.
   const imported = useMemo(() => {
@@ -135,11 +138,12 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         </Card>
       )}
 
-      <div className={`grid grid-cols-2 gap-3 ${logistics ? 'sm:grid-cols-4' : 'sm:grid-cols-3'}`}>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
         <Stat label={t.buildings} value={f.num(totalBuilt)} />
         <Stat label={t.recipesUsed} value={f.num(result.runs.length)} />
         <Stat label={`${t.rawPerMin} ${t.perMinute}`} value={f.num(rawTotal)} />
         {logistics && <Stat label={t.miners} value={f.num(totalMiners)} />}
+        {data.power && <Stat label={t.totalPower} value={f.power(totalPower)} />}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">

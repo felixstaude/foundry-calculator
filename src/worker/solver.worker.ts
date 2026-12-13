@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import loadHighs from 'highs';
 import wasmUrl from 'highs/runtime?url';
-import { normalizeGameData } from '../data/normalize';
+import { normalizeFiles } from '../data';
 import { solvePlan, type LpSolver } from '../core/solver';
 import type { GameData } from '../core/model';
 import { layoutGraph } from './layout';
@@ -13,8 +13,7 @@ let data: GameData | undefined;
 async function handle(req: WorkerRequest): Promise<unknown> {
   switch (req.type) {
     case 'load': {
-      const f = req.files;
-      data = normalizeGameData(f.version, f.recipes, f.machines, f.tags);
+      data = normalizeFiles(req.files, 'en');
       return { version: data.version };
     }
     case 'solve': {

@@ -38,6 +38,11 @@ export function formatUtilization(exact: number, built: number, lang: Lang): str
   return f.format(Math.min(1, exact / built));
 }
 
+/** Power with a unit: kW below 1 MW, MW above. */
+export function formatPower(kW: number, lang: Lang): string {
+  return kW >= 1000 ? `${formatNumber(kW / 1000, lang)} MW` : `${formatNumber(kW, lang, 0)} kW`;
+}
+
 /** Parses user input; accepts both "1.5" and "1,5". */
 export function parseNumber(text: string): number | undefined {
   const s = text.trim().replace(/\s/g, '').replace(',', '.');
@@ -53,6 +58,7 @@ export function useFormat() {
     () => ({
       num: (n: number) => formatNumber(n, lang),
       machines: (n: number) => formatMachines(n, lang),
+      power: (kW: number) => formatPower(kW, lang),
       lang,
     }),
     [lang],

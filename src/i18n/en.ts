@@ -106,7 +106,7 @@ export const en = {
   miningEfficiency: 'Mining Efficiency',
   pumpjackEfficiency: 'Pumpjack Efficiency',
   level: 'Level',
-  researchHint: '+10 % output per level. Changes the miner and pumpjack counts.',
+  researchHint: '+10 % pumpjack output per level. Mining Efficiency does not change output per minute, so it is not listed.',
   belt: 'belt',
   belts: 'belts',
   pipe: 'pipe',

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultMachineForTag, machineFor, machinesForRecipe, runPowerKW } from '../src/core/machines';
 import type { SolveResult } from '../src/core/solver';
+import { normalizeV1 } from '../src/data/normalizeV1';
 import { fixtureData, v1FixtureData, v1FixtureFiles } from './loadFixture';
 import { plan, solve } from './helpers';
 
@@ -138,5 +139,15 @@ describe('solver results match the legacy export', () => {
     const [a, b] = await Promise.all([solve(legacy, p), solve(en, p)]);
     expect(a.status).toBe('optimal');
     expect(summary(b)).toEqual(summary(a));
+  });
+});
+
+describe('power from logistics.json', () => {
+  it('overrides the 0 kW that machines.json has for some buildings', () => {
+    const files = { ...v1FixtureFiles(), logistics: { power: { _base_assembler_iii: 300, _unknown_building: 5 } } };
+    const data = normalizeV1(files, 'en');
+    expect(data.power?.get('_base_assembler_iii')).toBe(300);
+    expect(data.power?.has('_unknown_building')).toBe(false);
+    expect(data.power?.get('_base_assembler_i')).toBe(en.power?.get('_base_assembler_i'));
   });
 });

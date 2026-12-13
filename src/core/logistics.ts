@@ -22,9 +22,12 @@ export function carriersNeeded(
 
 const outputOf = (miner: Miner, itemId: ItemId) => miner.outputs.find((o) => o.itemId === itemId)?.perMin ?? 0;
 
-/** Output multiplier from the endless efficiency research: +10 % per level. */
+/**
+ * Output multiplier from endless research. Only Pumpjack Efficiency raises output per minute (+10 % per level).
+ * Mining Efficiency only makes extra items free of vein depletion; the game text says it "does not increase the output per minute".
+ */
 export const researchBonus = (miner: Miner, research: Selection['research']) =>
-  1 + 0.1 * Math.max(0, research?.[miner.research] ?? 0);
+  miner.research === 'pumpjack' ? 1 + 0.1 * Math.max(0, research?.pumpjack ?? 0) : 1;
 
 /** Miners that output an item, fastest first. */
 export function minersOf(l: Logistics, itemId: ItemId): Miner[] {

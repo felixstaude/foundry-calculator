@@ -86,9 +86,10 @@ describe('efficiency research', () => {
     expect(pumpjacks.miners.map((m) => m.research)).toEqual(['pumpjack', 'pumpjack']);
   });
 
-  it('adds 10 % output per level to the matching miners only', () => {
+  it('adds 10 % per Pumpjack Efficiency level to pumpjacks only', () => {
     // 60 ore/min from the big drill; level 5 gives 90/min, so 180/min needs 2.
-    expect(minersFor(logistics, plan({ research: { mining: 5 } }), 'ore', 180)?.count).toBeCloseTo(2);
+    // Mining Efficiency does not raise output per minute (game text), so drills ignore it.
+    expect(minersFor(logistics, plan({ research: { mining: 5 } }), 'ore', 180)?.count).toBeCloseTo(3);
     expect(minersFor(logistics, plan({ research: { pumpjack: 5 } }), 'ore', 180)?.count).toBeCloseTo(3);
     expect(minersFor(pumpjacks, plan({ research: { pumpjack: 10 } }), 'oil', 400)?.count).toBeCloseTo(2);
   });

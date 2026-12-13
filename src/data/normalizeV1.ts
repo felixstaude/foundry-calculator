@@ -88,6 +88,10 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     ...research.explorationUnlocks.map((x) => [x.identifier, name('explorationUnlocks', x.identifier, x.title)] as const),
   ]);
 
+  const logistics = normalizeLogistics(files.logistics);
+  // machines.json has 0 kW for some buildings (research server, air intake, hot air stove); logistics.json carries the real values.
+  for (const [id, kw] of Object.entries(logistics?.power ?? {})) if (power.has(id)) power.set(id, kw);
+
   return assembleGameData({
     version: files.version,
     recipes,
@@ -95,7 +99,7 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     tagNames,
     fluids,
     itemName: (id) => (fluids.has(id) ? name('elements', id, elements.get(id)) : name('items', id, items.get(id))),
-    extras: { logistics: normalizeLogistics(files.logistics), power, unlockedBy, researchNames },
+    extras: { logistics, power, unlockedBy, researchNames },
   });
 }
 

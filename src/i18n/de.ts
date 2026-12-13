@@ -101,7 +101,7 @@ export const de: typeof en = {
   miningEfficiency: 'Mining Efficiency',
   pumpjackEfficiency: 'Pumpjack Efficiency',
   level: 'Stufe',
-  researchHint: '+10 % Ausbeute pro Stufe. Ändert die Zahl der Miner und Pumpjacks.',
+  researchHint: '+10 % Pumpjack-Ausbeute pro Stufe. Mining Efficiency ändert die Ausbeute pro Minute nicht und fehlt deshalb.',
   belt: 'Band',
   belts: 'Bänder',
   pipe: 'Rohr',

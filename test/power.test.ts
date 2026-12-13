@@ -10,10 +10,10 @@ const data = normalizeV1({ ...v1FixtureFiles(), logistics }, 'de');
 const target = (kW: number) => [{ itemId: POWER_ITEM, rate: kW }];
 
 describe('power plants from logistics.json', () => {
-  it('lists the plant types without the reactor buildings', () => {
+  it('lists the plant types; the HP turbine only when its steam can be made', () => {
     const ids = data.generators!.map((g) => g.id);
     expect(ids).toEqual(expect.arrayContaining(['_base_turbine_i', '_base_burner_generator_lvg', '_base_biomass_burner', '_base_solar_panel_ii']));
-    expect(ids.some((id) => id.startsWith('_base_npp'))).toBe(false);
+    expect(ids).toContain('_base_npp_steam_turbine_base');
     expect(data.items.get(POWER_ITEM)?.name).toBe('Strom (kW)');
   });
 
@@ -77,5 +77,35 @@ describe('power calculator plan', async () => {
 
   it('returns nothing without power or generators', () => {
     expect(powerPlan(data, emptyPlan(), { kW: 0 })).toBeUndefined();
+  });
+});
+
+describe('Update 5 logistics: Xeno reactor chain and core mining', () => {
+  const u5 = JSON.parse(readFileSync(new URL('./fixtures/v1/logistics-v0.6.0.29665.json', import.meta.url), 'utf8'));
+  const d = normalizeV1({ ...v1FixtureFiles(), logistics: u5 }, 'de');
+
+  it('360 MW from HP turbines: 10 turbines, 1 steam generator, 1 reactor, 2 cooling towers', async () => {
+    const r = await solve(d, { targets: target(360000), powerSource: '_base_npp_steam_turbine_base' });
+    const count = (id: string) => r.runs.find((x) => x.recipeId === id)?.machines;
+    expect(count('_base_npp_steam_turbine_base')).toBeCloseTo(10);
+    expect(count('_base_npp_steam_generator_base')).toBeCloseTo(1);
+    expect(count('_base_npp_reactor_base')).toBeCloseTo(1);
+    expect(count('_base_npp_cooling_tower_base')).toBeCloseTo(2);
+    expect(count('_base_npp_press_internal_01')).toBeGreaterThan(0);
+  });
+
+  it('core mining adds fracking liquid for the ore vein miners and produces it', async () => {
+    const miner = '_base_ore_vein_miner_i';
+    const base = { targets: [{ itemId: '_base_ore_mineral_rock', rate: 1600 }], minerByItem: { _base_ore_mineral_rock: miner } };
+    const off = await solve(d, base);
+    expect(off.coreMining).toBeUndefined();
+    const on = await solve(d, { ...base, coreMining: true });
+    // 1600 / 160 per miner = 10 miners × 150 L/min.
+    expect(on.coreMining).toEqual([{ itemId: '_base_fracking_liquid_i', perMin: 1500 }]);
+    expect(on.runs.some((x) => x.recipeId === '_base_fracking_liquid_i')).toBe(true);
+    const fl = on.items.find((i) => i.itemId === '_base_fracking_liquid_i')!;
+    expect(fl.consumed).toBeCloseTo(1500);
+    const eff = await solve(d, { ...base, coreMining: true, research: { mining: 5 } });
+    expect(eff.coreMining![0].perMin).toBeCloseTo(1000);
   });
 });

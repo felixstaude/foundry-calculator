@@ -128,6 +128,8 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
       if (r.outputs.some((o) => o.itemId === g.inputItem)) g.supplies.push({ recipeId: r.id, name: r.name });
     }
   }
+  // A turbine whose steam nothing makes (reactor chain incomplete in the data) would only import it.
+  extra.generators = extra.generators.filter((g) => !g.inputItem || g.supplies.length > 0);
 
   return assembleGameData({
     version: files.version,

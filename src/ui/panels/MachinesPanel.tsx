@@ -17,9 +17,10 @@ export function MachinesPanel() {
   const setBelt = useStore((s) => s.setBelt);
   const setPipe = useStore((s) => s.setPipe);
   const updatePlan = useStore((s) => s.updatePlan);
-  const setResearch = (key: 'pumpjack', level: number) =>
+  const setResearch = (key: 'pumpjack' | 'mining', level: number) =>
     updatePlan((p) => ({ ...p, research: { ...p.research, [key]: level } }));
   const logistics = data.logistics;
+  const hasCoreMining = !!logistics?.miners.some((m) => m.coreMiningFluid?.length);
 
   const tags = useMemo(
     () =>
@@ -70,7 +71,29 @@ export function MachinesPanel() {
       <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.research}</h3>
       <div className="space-y-1.5">
         <LevelInput label={data.researchNames?.get('_base_pumpjack_efficiency') ?? t.pumpjackEfficiency} value={plan.research?.pumpjack ?? 0} onChange={(v) => setResearch('pumpjack', v)} />
+        {hasCoreMining && plan.coreMining && (
+          <LevelInput
+            label={data.researchNames?.get('_base_mining_efficiency') ?? t.miningEfficiency}
+            value={plan.research?.mining ?? 0}
+            onChange={(v) => setResearch('mining', v)}
+            effect={(level) => `−${Math.round((1 - 1 / (1 + 0.1 * level)) * 100)} %`}
+          />
+        )}
       </div>
+      {hasCoreMining && (
+        <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-zinc-300">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-amber-500"
+            checked={plan.coreMining ?? false}
+            onChange={(e) => updatePlan((p) => ({ ...p, coreMining: e.target.checked }))}
+          />
+          <span>
+            {t.coreMining}
+            <span className="block text-xs text-zinc-500">{t.coreMiningToggleHint}</span>
+          </span>
+        </label>
+      )}
       <p className="mt-1 text-xs text-zinc-500">{t.researchHint}</p>
     </Section>
   );
@@ -99,7 +122,7 @@ function CarrierSelect(props: { label: string; list: Carrier[]; value?: Carrier;
   );
 }
 
-function LevelInput(props: { label: string; value: number; onChange(level: number): void }) {
+function LevelInput(props: { label: string; value: number; onChange(level: number): void; effect?(level: number): string }) {
   const t = useT();
   return (
     <label className="flex items-center justify-between gap-2 text-sm">
@@ -115,7 +138,7 @@ function LevelInput(props: { label: string; value: number; onChange(level: numbe
           value={props.value}
           onChange={(e) => props.onChange(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
         />
-        <span className="w-12 text-right tabular-nums">+{props.value * 10} %</span>
+        <span className="w-12 text-right tabular-nums">{props.effect ? props.effect(props.value) : `+${props.value * 10} %`}</span>
       </span>
     </label>
   );

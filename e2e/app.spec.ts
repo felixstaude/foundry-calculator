@@ -251,3 +251,17 @@ test('power calculator: plants, fuel and supply chain for a power output', async
   await expect(page.getByLabel('Leistung')).toHaveValue('36');
   expect(errors).toEqual([]);
 });
+
+test('core mining adds fracking liquid and towers', async ({ page }) => {
+  const u5 = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-v0.6.0.29665.json', import.meta.url), 'utf8'));
+  await mockData(page, { logistics: u5 });
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Mineralgestein');
+  await page.keyboard.press('Enter');
+  await page.getByRole('checkbox', { name: /Kernabbau/ }).check();
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Kernabbau (Fracking)' }) });
+  await expect(card).toContainText('Frackingflüssigkeit');
+  await expect(card).toContainText('Türmen');
+  await page.getByRole('tab', { name: 'Produktion' }).click();
+  await expect(page.getByRole('row', { name: /Frackingflüssigkeit/ }).first()).toBeVisible();
+});

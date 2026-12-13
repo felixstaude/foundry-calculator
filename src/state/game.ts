@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { GameData } from '../core/model';
+import type { Plan } from '../core/plan';
 import type { SolveResult } from '../core/solver';
 import { normalizeFiles } from '../data';
 import type { RawGameFiles } from '../data/files';
@@ -54,11 +55,15 @@ export type SolveState = { pending: boolean; result?: SolveResult; error?: strin
 
 /** Re-solves in the worker whenever the plan changes. Stale answers are dropped. */
 export function useSolve(data: GameData | undefined): SolveState {
-  const plan = useStore((s) => s.plan);
+  return usePlanSolve(data, useStore((s) => s.plan));
+}
+
+/** Solves any plan in the worker, e.g. the power calculator's derived plan. */
+export function usePlanSolve(data: GameData | undefined, plan: Plan | undefined): SolveState {
   const [state, setState] = useState<SolveState>({ pending: false });
 
   useEffect(() => {
-    if (!data) return;
+    if (!data || !plan) return;
     let stale = false;
     setState((s) => ({ ...s, pending: true }));
     const timer = setTimeout(() => {

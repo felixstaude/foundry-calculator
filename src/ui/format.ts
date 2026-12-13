@@ -38,8 +38,9 @@ export function formatUtilization(exact: number, built: number, lang: Lang): str
   return f.format(Math.min(1, exact / built));
 }
 
-/** Power with a unit: kW below 1 MW, MW above. */
+/** Power with a unit: kW below 1 MW, MW below 1 GW, GW above. */
 export function formatPower(kW: number, lang: Lang): string {
+  if (kW >= 1e6) return `${formatNumber(kW / 1e6, lang)} GW`;
   return kW >= 1000 ? `${formatNumber(kW / 1000, lang)} MW` : `${formatNumber(kW, lang, 0)} kW`;
 }
 

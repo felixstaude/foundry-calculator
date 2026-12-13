@@ -6,6 +6,7 @@ import { useData } from './context';
 import { EmptyState } from './tabs/EmptyState';
 import { OverviewTab } from './tabs/OverviewTab';
 import { ProductionTab } from './tabs/ProductionTab';
+import { PowerTab } from './tabs/PowerTab';
 import { RecipesTab } from './tabs/RecipesTab';
 import { CodexTab } from './codex/CodexTab';
 import { ItemDrawer } from './codex/ItemDrawer';
@@ -14,12 +15,13 @@ import { ExportActions } from './export/ExportActions';
 // React Flow is only needed on the graph tab, so it loads on demand.
 const GraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GraphView })));
 
-const TABS: { id: TabId; key: 'tabOverview' | 'tabProduction' | 'tabRecipes' | 'tabGraph' | 'tabCodex' }[] = [
+const TABS: { id: TabId; key: 'tabOverview' | 'tabProduction' | 'tabRecipes' | 'tabGraph' | 'tabCodex' | 'tabPower' }[] = [
   { id: 'overview', key: 'tabOverview' },
   { id: 'production', key: 'tabProduction' },
   { id: 'recipes', key: 'tabRecipes' },
   { id: 'graph', key: 'tabGraph' },
   { id: 'codex', key: 'tabCodex' },
+  { id: 'power', key: 'tabPower' },
 ];
 
 export function MainArea({ solve }: { solve: SolveState }) {
@@ -33,6 +35,7 @@ export function MainArea({ solve }: { solve: SolveState }) {
 
   let body;
   if (tab === 'recipes') body = <RecipesTab result={ready ? result : undefined} />;
+  else if (tab === 'power') body = <PowerTab />;
   else if (tab === 'codex') body = <CodexTab result={ready && hasTargets ? result : undefined} />;
   else if (!hasTargets) body = <EmptyState />;
   else if (solve.error || result?.status === 'failed')
@@ -70,7 +73,7 @@ export function MainArea({ solve }: { solve: SolveState }) {
             {t[key]}
           </button>
         ))}
-        {ready && hasTargets && (
+        {ready && hasTargets && tab !== 'power' && (
           <div className="ml-auto hidden items-center pl-3 sm:flex">
             <ExportActions result={result} />
           </div>

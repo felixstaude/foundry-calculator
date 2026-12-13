@@ -1,4 +1,4 @@
-import type { Machine, Recipe } from '../core/model';
+import { POWER_ITEM, POWER_TAG_PREFIX, type Generator, type Machine, type Recipe } from '../core/model';
 import { toRecipe, toRecipeIO } from './normalize';
 import type { LogisticsFile } from './schema';
 
@@ -11,6 +11,15 @@ export interface LogisticsProduction {
   fluids: string[];
   tagNames: [string, string][];
   power: [string, number][];
+  generators: Generator[];
+}
+
+/** A solid fuel: energy per item and what is left after burning it (fuel rods leave a casing). */
+export interface Fuel {
+  itemId: string;
+  name: string;
+  kJ: number;
+  residual?: { itemId: string; count: number };
 }
 
 const MINUTE_MS = 60000;
@@ -29,8 +38,13 @@ const variant = (id: string, gameId: string, name: string, tag: string, speed: n
  * fixed amounts per minute at speed 1, and a module count that sets the speed. Each module count becomes a
  * machine variant ("Blast Furnace · 3 towers"), so the existing tier selection and machine counts apply.
  */
-export function logisticsProduction(file: LogisticsFile | undefined, lang: string, name: Name): LogisticsProduction {
-  const out: LogisticsProduction = { recipes: [], machines: [], fluids: [], tagNames: [], power: [] };
+export function logisticsProduction(
+  file: LogisticsFile | undefined,
+  lang: string,
+  name: Name,
+  fuels: Fuel[] = [],
+): LogisticsProduction {
+  const out: LogisticsProduction = { recipes: [], machines: [], fluids: [], tagNames: [], power: [], generators: [] };
   if (!file) return out;
   const towers = (n: number) => (lang === 'de' ? `${n} ${n === 1 ? 'Turm' : 'Türme'}` : `${n} ${n === 1 ? 'tower' : 'towers'}`);
   const modules = (n: number) => (lang === 'de' ? `${n} Module` : `${n} modules`);
@@ -86,5 +100,79 @@ export function logisticsProduction(file: LogisticsFile | undefined, lang: strin
       ),
     );
   }
+  powerProduction(file, name, fuels, out);
   return out;
+}
+
+/** Fuel items per minute for a burner that turns fuelKW (kJ per second) into heat. */
+const fuelPerMinute = (fuelKW: number, fuel: Fuel) => (fuelKW * 60) / fuel.kJ;
+
+function fuelIO(fuel: Fuel, perMinute: number) {
+  return fuel.residual ? [toRecipeIO(fuel.residual.itemId, perMinute * fuel.residual.count)] : [];
+}
+
+/**
+ * Boilers become steam recipes, one per solid fuel; they serve every plan that needs steam.
+ * Generators become recipes that output POWER_ITEM (kW as the per-minute rate), tagged so that only the
+ * power calculator's chosen plant type runs them. Reactor buildings (NPP_*) are left out until the
+ * export has the steam generator rates that close their loop.
+ */
+function powerProduction(file: LogisticsFile, name: Name, fuels: Fuel[], out: LogisticsProduction) {
+  for (const b of file.boilers) {
+    const boilerName = name('machines', b.id, b.name);
+    const tag = `boiler:${b.id}`;
+    out.tagNames.push([tag, boilerName]);
+    out.machines.push(variant(b.id, b.id, boilerName, tag, 1));
+    out.power.push([b.id, 0]);
+    out.fluids.push(b.input.element, b.output.element);
+    for (const fuel of fuels) {
+      const n = fuelPerMinute(b.fuelKW, fuel);
+      out.recipes.push(
+        toRecipe(
+          `${b.id}:${fuel.itemId}`,
+          `${boilerName}: ${fuel.name}`,
+          MINUTE_MS,
+          [toRecipeIO(b.input.element, b.input.litersPerMinute), toRecipeIO(fuel.itemId, n)],
+          [toRecipeIO(b.output.element, b.output.litersPerMinute), ...fuelIO(fuel, n)],
+          [tag],
+        ),
+      );
+    }
+  }
+
+  for (const g of file.generators) {
+    const kW = g.outputKW ?? 0;
+    if (kW <= 0 || g.type.startsWith('NPP_')) continue;
+    const generatorName = name('machines', g.id, g.name);
+    const tag = `${POWER_TAG_PREFIX}${g.id}`;
+    out.tagNames.push([tag, generatorName]);
+    out.machines.push(variant(g.id, g.id, generatorName, tag, 1));
+    out.power.push([g.id, 0]);
+    const generator: Generator = { id: g.id, name: generatorName, outputKW: kW, recipeIds: [], supplies: [] };
+    const add = (recipe: Recipe, fuel?: Fuel) => {
+      out.recipes.push(recipe);
+      generator.recipeIds.push(recipe.id);
+      if (fuel) generator.supplies.push({ recipeId: recipe.id, name: fuel.name });
+    };
+    const power = [toRecipeIO(POWER_ITEM, kW)];
+    if (g.input) {
+      // Fluid-driven (steam turbine): the export gives the input per minute at full output.
+      out.fluids.push(g.input.element);
+      generator.inputItem = g.input.element;
+      const residual = g.residual ? [toRecipeIO(g.residual.element, g.residual.litersPerMinute)] : [];
+      if (g.residual) out.fluids.push(g.residual.element);
+      add(toRecipe(g.id, generatorName, MINUTE_MS, [toRecipeIO(g.input.element, g.input.litersPerMinute)], [...power, ...residual], [tag]));
+    } else if (g.efficiency) {
+      // Solid fuel burner: fuel energy = output / efficiency.
+      const usable = g.lockedItem ? fuels.filter((f) => f.itemId === g.lockedItem) : fuels;
+      for (const fuel of usable) {
+        const n = fuelPerMinute(kW / g.efficiency, fuel);
+        add(toRecipe(`${g.id}:${fuel.itemId}`, `${generatorName}: ${fuel.name}`, MINUTE_MS, [toRecipeIO(fuel.itemId, n)], [...power, ...fuelIO(fuel, n)], [tag]), fuel);
+      }
+    } else {
+      // Solar: no input. The export's outputKW is the daytime peak.
+      add(toRecipe(g.id, generatorName, MINUTE_MS, [], power, [tag]));
+    }
+    if (generator.recipeIds.length) out.generators.push(generator);
+  }
 }

@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState } from 'react';
-import type { Item } from '../../core/model';
+import { POWER_ITEM, type Item } from '../../core/model';
 import { useT } from '../../i18n';
 import { useData } from '../context';
 import { Badge } from './Badge';
@@ -12,7 +12,7 @@ export function searchItems(items: Iterable<Item>, query: string, exclude: Reado
   const q = query.trim().toLowerCase();
   const scored: { item: Item; score: number }[] = [];
   for (const item of items) {
-    if (exclude.has(item.id)) continue;
+    if (exclude.has(item.id) || item.id === POWER_ITEM) continue;
     const name = item.name.toLowerCase();
     let score: number;
     if (!q) score = 2;

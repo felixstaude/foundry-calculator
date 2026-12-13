@@ -1,3 +1,4 @@
+import { POWER_ITEM } from '../../core/model';
 import type { Flow } from '../../core/solver';
 import { itemOf, useData } from '../context';
 import { useT } from '../../i18n';
@@ -16,6 +17,13 @@ export function FlowList({ flows }: { flows: Flow[] }) {
     <ul className="space-y-0.5">
       {flows.map((flow) => {
         const item = itemOf(data, flow.itemId);
+        if (flow.itemId === POWER_ITEM) {
+          return (
+            <li key={flow.itemId} className="whitespace-nowrap tabular-nums text-amber-300">
+              ⚡ {f.power(flow.perMin)}
+            </li>
+          );
+        }
         const c = carriers(flow.perMin, item.isFluid);
         return (
           <li key={flow.itemId} className="flex items-center gap-1.5 whitespace-nowrap" title={item.name}>

@@ -229,3 +229,25 @@ test('defaults to the newest update, beta included', async ({ page }) => {
   await expect(select.locator('option:checked')).toHaveText(/Update 5.*\(Beta\)/);
   expect(loaded.length).toBeGreaterThan(0);
 });
+
+test('power calculator: plants, fuel and supply chain for a power output', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const draft = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
+  await mockData(page, { logistics: draft });
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'Strom' }).click();
+
+  await page.getByLabel('Kraftwerk').selectOption('_base_turbine_i');
+  await page.getByLabel('Leistung').fill('36');
+  await page.getByLabel('Einheit').selectOption('MW');
+  await page.getByLabel('Brennstoff / Dampfquelle').selectOption('_base_boiler_i:_base_coked_ignium');
+
+  await expect(page.getByRole('listitem').filter({ hasText: /^Dampfturbine\s*10$/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Kessel: Verkoktes Ignium/ }).first()).toBeVisible();
+  // Reloading keeps the inputs.
+  await page.reload();
+  await page.getByRole('tab', { name: 'Strom' }).click();
+  await expect(page.getByLabel('Leistung')).toHaveValue('36');
+  expect(errors).toEqual([]);
+});

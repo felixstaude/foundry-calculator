@@ -1,5 +1,5 @@
 import { craftsPerMinute, machineFor } from './machines';
-import { inputsFor, type GameData, type Item, type ItemId, type Machine, type Recipe } from './model';
+import { inputsFor, POWER_ITEM, type GameData, type Item, type ItemId, type Machine, type Recipe } from './model';
 import type { Plan } from './plan';
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -42,6 +42,7 @@ export function filterCodex(
   const q = query.trim().toLowerCase();
   const out: Item[] = [];
   for (const item of items) {
+    if (item.id === POWER_ITEM) continue;
     if (filter === 'raw' && !item.isRaw) continue;
     if (filter === 'fluid' && !item.isFluid) continue;
     if (filter === 'plan' && !inPlan.has(item.id)) continue;

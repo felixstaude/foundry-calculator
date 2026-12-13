@@ -99,6 +99,31 @@ export interface GameData {
   unlockedBy?: Map<RecipeId, string[]>;
   /** Localized names of research and exploration unlocks. */
   researchNames?: Map<string, string>;
+  /** Power plants from logistics.json, for the power calculator. */
+  generators?: Generator[];
 }
 
 export const HAND_TAG = 'character';
+
+/** Pseudo item for electric power. Its "per minute" rate is the sustained power in kW. */
+export const POWER_ITEM = '__power';
+/** Tag prefix of generator recipes; they only run in the power calculator for the chosen generator. */
+export const POWER_TAG_PREFIX = 'power:';
+
+/** A power plant type the power calculator can plan with. */
+export interface Generator {
+  /** Building id, e.g. "_base_turbine_i". */
+  id: string;
+  name: string;
+  /** kW per building. */
+  outputKW: number;
+  /** Recipes producing POWER_ITEM in this building, one per fuel for burners. */
+  recipeIds: RecipeId[];
+  /**
+   * What the plant can run on, to pick from: the burner recipe per fuel, or for turbines the recipes
+   * that make its steam (boiler per fuel, geothermal). Disabling the others selects one.
+   */
+  supplies: { recipeId: RecipeId; name: string }[];
+  /** Fluid the plant consumes (turbines), whose producers are the supplies. */
+  inputItem?: ItemId;
+}

@@ -122,6 +122,8 @@ export const en = {
   alternatives: '{n} recipes',
   showAlternatives: 'Show alternative recipes for',
   handCrafting: 'by hand',
+  power: 'Power',
+  totalPower: 'Power use',
 
   // Recipes
   recipesHint: 'Items with more than one recipe. Disabled recipes are never used.',
@@ -168,6 +170,7 @@ export const en = {
   noProducers: 'No recipe makes this item.',
   noConsumers: 'No recipe uses this item.',
   perCraft: 'per craft',
+  unlockedBy: 'Unlocked by',
   perMinWith: 'per minute with {machine}',
   seconds: '{n} s',
   isTarget: 'Is a target',

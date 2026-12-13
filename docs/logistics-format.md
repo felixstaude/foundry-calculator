@@ -12,7 +12,7 @@ All four keys are optional; a missing key means an empty list / object. Rates ar
 | `belts`  | Conveyor tiers: `id`, `name`, `itemsPerMinute` (max throughput of one belt) |
 | `pipes`  | Pipe tiers: `id`, `name`, `litersPerMinute` (max throughput of one pipe) |
 | `miners` | Drills and pumps: `id`, `name`, `outputs` = list of `{ itemId, perMinute }` for one miner. `itemId` is the item id from `recipes_clean.json` (e.g. `_base_ore_technum`). A miner that can extract several resources lists each of them. |
-| `power`  | Optional power use in kW, keyed by machine id (key in `machines.json`) or miner `id`. Not shown in the app yet. |
+| `power`  | Optional power use in kW, keyed by machine id (key in `machines.json`) or building identifier, or miner `id`. Only used with the legacy layout; the v1 export has power in `machines.json`. |
 
 The app defaults to the fastest belt, pipe and miner; users can pick others.
 

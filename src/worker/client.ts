@@ -1,6 +1,6 @@
 import type { Plan } from '../core/plan';
 import type { SolveResult } from '../core/solver';
-import type { RawGameFiles } from '../data/load';
+import type { RawGameFiles } from '../data/files';
 import type { LayoutInput, LayoutOutput } from './layout';
 import type { WorkerRequest, WorkerResponse } from './protocol';
 

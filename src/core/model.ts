@@ -14,8 +14,10 @@ export interface Item {
 }
 
 export interface Machine {
-  /** Unique key, e.g. "assembler@1.5". */
+  /** Unique key: "assembler@1.5" (legacy export) or the building identifier (v1 export). */
   id: MachineId;
+  /** Older ids of this machine ("assembler@1.5"), so plans saved with legacy data keep their choice. */
+  aliases?: MachineId[];
   /** Building identifier from the game, e.g. "_base_assembler_ii". */
   gameId: string;
   name: string;
@@ -82,6 +84,12 @@ export interface GameData {
   consumers: Map<ItemId, RecipeId[]>;
   /** Missing when the data repo has no valid logistics.json for this version. */
   logistics?: Logistics;
+  /** kW per running machine. Missing when the export has no power data. */
+  power?: Map<MachineId, number>;
+  /** Research (or exploration unlock) ids that unlock a recipe. */
+  unlockedBy?: Map<RecipeId, string[]>;
+  /** Localized names of research and exploration unlocks. */
+  researchNames?: Map<string, string>;
 }
 
 export const HAND_TAG = 'character';

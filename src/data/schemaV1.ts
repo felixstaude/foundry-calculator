@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+/** Schemas for the v1 export (foundry-recipe-data/v1). Only the fields the calculator reads. */
+
+const itemAmount = z.object({ item: z.string(), amount: z.number() });
+const fluidAmount = z.object({ element: z.string(), liters: z.number() });
+const named = z.object({ identifier: z.string(), name: z.string().nullish() });
+
+export const v1RecipesSchema = z.object({
+  recipes: z.array(
+    named.extend({
+      timeMs: z.number().positive(),
+      tags: z.array(z.string()).default([]),
+      inputs: z.array(itemAmount).default([]),
+      outputs: z.array(itemAmount.extend({ chance: z.number().default(1) })).default([]),
+      fluidInputs: z.array(fluidAmount).default([]),
+      fluidOutputs: z.array(fluidAmount).default([]),
+      hiddenInCharacterCrafting: z.boolean().default(false),
+      derived: z
+        .object({
+          unlockedBy: z
+            .object({ research: z.array(z.string()).default([]), explorationUnlocks: z.array(z.string()).default([]) })
+            .optional(),
+          producers: z
+            .array(z.object({ machine: z.string(), kind: z.string(), speedMultiplier: z.number() }))
+            .default([]),
+        })
+        .optional(),
+    }),
+  ),
+});
+
+export const v1ItemsSchema = z.object({ items: z.array(named) });
+export const v1ElementsSchema = z.object({ elements: z.array(named) });
+export const v1TagsSchema = z.object({ tags: z.array(named) });
+
+export const v1MachinesSchema = z.object({
+  machines: z.array(
+    named.extend({
+      power: z.object({ consumptionKW: z.number().nullish() }).nullish(),
+      crafting: z
+        .object({
+          speedMultiplier: z.number().positive(),
+          tags: z.array(z.string()).default([]),
+          derived: z.object({ recipes: z.array(z.string()).default([]) }).optional(),
+        })
+        .nullish(),
+    }),
+  ),
+});
+
+export const v1ResearchSchema = z.object({
+  research: z.array(named).default([]),
+  explorationUnlocks: z.array(z.object({ identifier: z.string(), title: z.string().nullish() })).default([]),
+});
+
+const entry = z.object({ name: z.string().nullish(), title: z.string().nullish() });
+export const v1LocalizationSchema = z.object({
+  strings: z.record(z.string(), z.record(z.string(), entry)),
+});
+
+export type V1Localization = z.infer<typeof v1LocalizationSchema>;
+export type V1Recipes = z.infer<typeof v1RecipesSchema>;

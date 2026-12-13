@@ -178,11 +178,8 @@ function activeLimits(data: GameData, plan: Plan): Map<ItemId, number> {
  */
 function maxFactor(highs: LpSolver, data: GameData, plan: Plan, rates: Map<ItemId, number>): number | undefined {
   if (activeLimits(data, plan).size === 0) return undefined;
-  let solution = highs.solve(buildProblem(data, plan, true, { rates, maximize: true }).lp, { output_flag: false });
-  // Like the normal solve: loops that need an outside source only work in the relaxed problem.
-  if (solution.Status !== 'Optimal' && !/unbounded/i.test(solution.Status)) {
-    solution = highs.solve(buildProblem(data, plan, false, { rates, maximize: true }).lp, { output_flag: false });
-  }
+  // Strict only: in the relaxed problem producible items could be imported for free, so k would be unbounded.
+  const solution = highs.solve(buildProblem(data, plan, true, { rates, maximize: true }).lp, { output_flag: false });
   if (solution.Status !== 'Optimal') return undefined;
   const k = solution.Columns.k?.Primal ?? 0;
   return Math.abs(k) < EPS ? 0 : k;

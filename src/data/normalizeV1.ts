@@ -1,0 +1,120 @@
+import { HAND_TAG, type GameData, type Machine, type Recipe } from '../core/model';
+import type { V1Files } from './files';
+import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
+import {
+  v1ElementsSchema,
+  v1ItemsSchema,
+  v1LocalizationSchema,
+  v1MachinesSchema,
+  v1RecipesSchema,
+  v1ResearchSchema,
+  v1TagsSchema,
+  type V1Localization,
+  type V1Recipes,
+} from './schemaV1';
+
+type Section = 'items' | 'elements' | 'recipes' | 'machines' | 'craftingTags' | 'research' | 'explorationUnlocks';
+type Lookup = (section: Section, id: string, fallback?: string | null) => string;
+
+/** Name in the UI language, else the English localization, else the export's own name, else the prettified id. */
+function localizer(files: V1Files, lang: string): Lookup {
+  const parse = (raw: unknown): V1Localization | undefined => {
+    const r = v1LocalizationSchema.safeParse(raw);
+    return r.success ? r.data : undefined;
+  };
+  const tables = [parse(files.loc[lang]), parse(files.loc.en)];
+  return (section, id, fallback) => {
+    for (const t of tables) {
+      const e = t?.strings[section]?.[id];
+      const text = e?.name || e?.title;
+      if (text) return text;
+    }
+    return fallback || prettifyId(id);
+  };
+}
+
+export function normalizeV1(files: V1Files, lang: string): GameData {
+  const name = localizer(files, lang);
+  const recipesFile = v1RecipesSchema.parse(files.recipes);
+  const machinesFile = v1MachinesSchema.parse(files.machines);
+  const items = new Map(v1ItemsSchema.parse(files.items).items.map((i) => [i.identifier, i.name]));
+  const elements = new Map(v1ElementsSchema.parse(files.elements).elements.map((e) => [e.identifier, e.name]));
+  const tags = v1TagsSchema.parse(files.tags).tags;
+  const research = v1ResearchSchema.parse(files.research);
+
+  const fluids = new Set<string>();
+  const fluidIO = (f: { element: string; liters: number }) => {
+    fluids.add(f.element);
+    return toRecipeIO(f.element, f.liters);
+  };
+  const recipes = recipesFile.recipes.map((r): Recipe =>
+    toRecipe(
+      r.identifier,
+      name('recipes', r.identifier, r.name),
+      r.timeMs,
+      [...r.inputs.map((i) => toRecipeIO(i.item, i.amount)), ...r.fluidInputs.map(fluidIO)],
+      [...r.outputs.map((o) => toRecipeIO(o.item, o.amount, o.chance)), ...r.fluidOutputs.map(fluidIO)],
+      // The pipe adapter keeps the "character" tag although the game hides it from hand crafting.
+      r.hiddenInCharacterCrafting ? r.tags.filter((t) => t !== HAND_TAG) : r.tags,
+    ),
+  );
+  const recipeTags = new Map(recipes.map((r) => [r.id, r.tags]));
+
+  const power = new Map<string, number>();
+  const machines: Machine[] = [];
+  for (const m of machinesFile.machines) {
+    if (!m.crafting) continue;
+    // Fixed-recipe and base-station buildings list no tags of their own; they take their recipes' tags.
+    const own = m.crafting.tags.length
+      ? m.crafting.tags
+      : [...new Set((m.crafting.derived?.recipes ?? []).flatMap((id) => recipeTags.get(id) ?? []))];
+    machines.push(machine(m.identifier, name('machines', m.identifier, m.name), own, m.crafting.speedMultiplier));
+    power.set(m.identifier, m.power?.consumptionKW ?? 0);
+  }
+  machines.push(...handMachines(recipesFile, name('craftingTags', HAND_TAG)));
+
+  const tagNames = new Map(tags.map((t) => [t.identifier, name('craftingTags', t.identifier, t.name)]));
+  // Tags used by recipes but missing from crafting_tags.json (base_station) fall back to their machine's name.
+  for (const m of machines) for (const t of m.tags) if (!tagNames.has(t)) tagNames.set(t, m.name);
+
+  const unlockedBy = new Map<string, string[]>();
+  for (const r of recipesFile.recipes) {
+    const u = r.derived?.unlockedBy;
+    const ids = [...(u?.research ?? []), ...(u?.explorationUnlocks ?? [])];
+    if (ids.length) unlockedBy.set(r.identifier, ids);
+  }
+  const researchNames = new Map([
+    ...research.research.map((x) => [x.identifier, name('research', x.identifier, x.name)] as const),
+    ...research.explorationUnlocks.map((x) => [x.identifier, name('explorationUnlocks', x.identifier, x.title)] as const),
+  ]);
+
+  return assembleGameData({
+    version: files.version,
+    recipes,
+    machines,
+    tagNames,
+    fluids,
+    itemName: (id) => (fluids.has(id) ? name('elements', id, elements.get(id)) : name('items', id, items.get(id))),
+    extras: { logistics: normalizeLogistics(files.logistics), power, unlockedBy, researchNames },
+  });
+}
+
+const machine = (id: string, name: string, tags: string[], speed: number): Machine => ({
+  id,
+  gameId: id,
+  name,
+  tags,
+  speed,
+  aliases: tags.map((t) => `${t}@${speed}`),
+});
+
+/** Hand crafting is no building in machines.json; recipes list it as a producer of kind "Character". */
+function handMachines(file: V1Recipes, name: string) {
+  const found = new Map<string, Machine>();
+  for (const r of file.recipes) {
+    for (const p of r.derived?.producers ?? []) {
+      if (p.kind === 'Character' && !found.has(p.machine)) found.set(p.machine, machine(p.machine, name, [HAND_TAG], p.speedMultiplier));
+    }
+  }
+  return [...found.values()];
+}

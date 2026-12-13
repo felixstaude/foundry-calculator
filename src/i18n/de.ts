@@ -116,6 +116,8 @@ export const de: typeof en = {
   alternatives: '{n} Rezepte',
   showAlternatives: 'Alternative Rezepte anzeigen für',
   handCrafting: 'von Hand',
+  power: 'Strom',
+  totalPower: 'Strombedarf',
 
   recipesHint: 'Gegenstände mit mehr als einem Rezept. Deaktivierte Rezepte werden nie verwendet.',
   filterItems: 'Gegenstände filtern',
@@ -159,6 +161,7 @@ export const de: typeof en = {
   noProducers: 'Kein Rezept stellt diesen Gegenstand her.',
   noConsumers: 'Wird in keinem Rezept verwendet.',
   perCraft: 'pro Vorgang',
+  unlockedBy: 'Freigeschaltet durch',
   perMinWith: 'pro Minute mit {machine}',
   seconds: '{n} s',
   isTarget: 'Ist Ziel',

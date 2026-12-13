@@ -1,38 +1,44 @@
-import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
-
-const VERSION = 'v0.6.0.26518';
-const fixture = (f: string) => readFileSync(new URL(`../test/fixtures/${f}`, import.meta.url), 'utf8');
-
-/** Serves the data repo from the test fixtures so the test needs no network. logistics.json is 404 unless given. */
-async function mockData(page: Page, logistics?: object) {
-  await page.unrouteAll();
-  await page.route('**/foundry-recipe-data/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith('/logistics.json')) {
-      return logistics ? route.fulfill({ json: logistics }) : route.fulfill({ status: 404, body: 'Not found' });
-    }
-    const body = path.endsWith('/index.json')
-      ? JSON.stringify({ latest: VERSION, versions: [{ version: VERSION, title: 'Update 4' }] })
-      : fixture(path.split('/').pop()!);
-    return route.fulfill({ contentType: 'application/json', body });
-  });
-}
+import { expect, test } from '@playwright/test';
+import { germanUi, mockData } from './mockData';
 
 test.beforeEach(async ({ page }) => {
   await mockData(page);
-  await page.addInitScript(() => {
-    if (!localStorage.getItem('e2e-init')) {
-      localStorage.setItem('e2e-init', '1');
-      localStorage.setItem('foundry-calculator', JSON.stringify({ state: { lang: 'de' }, version: 1 }));
-    }
-  });
+  await germanUi(page);
 });
 
 test('add a target and see machines, resources and the graph', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Bediener-Bot');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByText('Geschmolzenes Technum').first()).toBeVisible();
+  await page.getByRole('tab', { name: 'Produktion' }).click();
+  await expect(page.getByRole('cell', { name: 'Bediener-Bot' }).first()).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Strom' })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Graph' }).click();
+  await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15000 });
+
+  await page.getByRole('tab', { name: 'Übersicht' }).click();
+  await expect(page.getByText('noch keine Daten zu Bändern und Minern')).toBeVisible();
+  await expect(page.getByText('Strombedarf')).toBeVisible();
+
+  // Names follow the UI language without reloading the data.
+  await page.getByRole('group', { name: 'Sprache' }).getByRole('button', { name: 'en' }).click();
+  await expect(page.getByText('Molten Technum').first()).toBeVisible();
+  await expect(page.getByText('Power use')).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('falls back to the legacy export when v1 is missing', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+
+  await mockData(page, { legacy: true });
   await page.goto('./');
   await page.getByPlaceholder('Ziel hinzufügen …').fill('Operator Bot');
   await page.keyboard.press('Enter');
@@ -41,20 +47,20 @@ test('add a target and see machines, resources and the graph', async ({ page }) 
   await page.getByRole('tab', { name: 'Produktion' }).click();
   await expect(page.getByRole('cell', { name: 'Operator Bot' }).first()).toBeVisible();
 
-  await page.getByRole('tab', { name: 'Graph' }).click();
-  await expect(page.locator('.react-flow__node').first()).toBeVisible({ timeout: 15000 });
 
   await page.getByRole('tab', { name: 'Übersicht' }).click();
   await expect(page.getByText('noch keine Daten zu Bändern und Minern')).toBeVisible();
+  // The legacy export has no power data.
+  await expect(page.getByText('Strombedarf')).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });
 
 test('a shared link restores the plan', async ({ page }) => {
   await page.goto('./');
-  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Forschungspaket I');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Molten Technum').first()).toBeVisible();
+  await expect(page.getByText('Geschmolzenes Technum').first()).toBeVisible();
 
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Link kopieren' }).click();
@@ -65,9 +71,9 @@ test('a shared link restores the plan', async ({ page }) => {
   await page.getByRole('button', { name: 'Neue Fabrik' }).click();
   await page.goto('about:blank');
   await page.goto(url);
-  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
   const tab = page.getByRole('tablist', { name: 'Fabriken' }).getByRole('tab');
-  await expect(tab).toHaveText(['Fabrik 1', 'Fabrik 2', 'Science Pack I']);
+  await expect(tab).toHaveText(['Fabrik 1', 'Fabrik 2', 'Forschungspaket I']);
   await expect(tab.last()).toHaveAttribute('aria-selected', 'true');
   expect(page.url()).not.toContain('#p=');
 });
@@ -93,21 +99,21 @@ const testLogistics = {
 };
 
 test('shows belts and miners when logistics data exists', async ({ page }) => {
-  await mockData(page, testLogistics);
+  await mockData(page, { logistics: testLogistics });
   await page.goto('./');
-  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Forschungspaket I');
   await page.keyboard.press('Enter');
 
-  // 720 Molten Technum/min: 2 × Miner X (fastest), 4 × Miner Y when chosen.
-  const technum = page.getByRole('row', { name: /Molten Technum/ });
-  const minerSelect = page.getByLabel('Miner für Molten Technum');
+  // 720 Geschmolzenes Technum/min: 2 × Miner X (fastest), 4 × Miner Y when chosen.
+  const technum = page.getByRole('row', { name: /Geschmolzenes Technum/ });
+  const minerSelect = page.getByLabel('Miner für Geschmolzenes Technum');
   await expect(minerSelect).toHaveValue('miner_x');
   const minerCount = technum.getByRole('cell').last().locator('span').first();
   await expect(minerCount).toHaveText('2');
   await expect(technum).toContainText('0,4 Rohre');
   await minerSelect.selectOption('miner_y');
   await expect(minerCount).toHaveText('4');
-  await expect(page.getByRole('row', { name: /Molten Xenoferrite/ })).toContainText('Test Miner Y');
+  await expect(page.getByRole('row', { name: /Geschmolzenes Xenoferrit/ })).toContainText('Test Miner Y');
 
   await page.getByRole('tab', { name: 'Produktion' }).click();
   await expect(page.getByText('1 Band').first()).toBeVisible();
@@ -115,28 +121,28 @@ test('shows belts and miners when logistics data exists', async ({ page }) => {
   await expect(page.getByText('2 Bänder').first()).toBeVisible();
 
   await page.getByRole('tab', { name: 'Graph' }).click();
-  await expect(page.getByText('Technum Rods 240/min · 2 × Test Belt A')).toBeVisible({ timeout: 15000 });
+  await expect(page.getByText('Technum-Stäbe 240/min · 2 × Test Belt A')).toBeVisible({ timeout: 15000 });
 });
 
 test('maximize mode scales targets to the resource limits', async ({ page }) => {
   await page.goto('./');
-  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Forschungspaket I');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Molten Technum').first()).toBeVisible();
+  await expect(page.getByText('Geschmolzenes Technum').first()).toBeVisible();
 
   await page.getByRole('radio', { name: 'Maximieren' }).click();
   await expect(page.getByText('Nichts begrenzt die Ziele')).toBeVisible();
 
   // Limit every resource the plan can switch to; each limit can bring in an alternative route.
   const limit = (item: string) => page.getByLabel(`Limit pro Minute für ${item}`);
-  await limit('Molten Technum').fill('360');
-  await limit('Molten Xenoferrite').fill('450');
-  for (const item of ['Crystal I', 'Rubble Technum', 'Rubble Xenoferrite']) await limit(item).fill('0');
+  await limit('Geschmolzenes Technum').fill('360');
+  await limit('Geschmolzenes Xenoferrit').fill('450');
+  for (const item of ['Xeno-Kristall', 'Technum-Erz-Schotter', 'Xenoferrit-Erz-Schotter']) await limit(item).fill('0');
 
   // 60 Science Packs need 720 Technum and 900 Xenoferrite, so half fits.
   const result = page.getByRole('list', { name: 'Maximiert' });
   await expect(page.getByText('Maximiert: Faktor × 0,5')).toBeVisible();
-  await expect(result).toContainText('Science Pack I');
+  await expect(result).toContainText('Forschungspaket I');
   await expect(result).toContainText('30 /min');
   await expect(page.getByText('Nichts begrenzt die Ziele')).toHaveCount(0);
 
@@ -151,21 +157,21 @@ test('factories keep separate plans and undo works per factory', async ({ page }
   const factories = page.getByRole('tablist', { name: 'Fabriken' });
   await expect(factories.getByRole('tab', { name: 'Fabrik 1' })).toHaveAttribute('aria-selected', 'true');
 
-  await page.getByPlaceholder('Ziel hinzufügen …').fill('Science Pack I');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Forschungspaket I');
   await page.keyboard.press('Enter');
-  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
 
   await page.getByRole('button', { name: 'Neue Fabrik' }).click();
   await expect(factories.getByRole('tab', { name: 'Fabrik 2' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toHaveCount(0);
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toHaveCount(0);
 
-  await page.getByPlaceholder('Ziel hinzufügen …').fill('Operator Bot');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Bediener-Bot');
   await page.keyboard.press('Enter');
-  const bot = page.getByLabel('Rate in Stück pro Minute: Operator Bot');
+  const bot = page.getByLabel('Rate in Stück pro Minute: Bediener-Bot');
   await expect(bot).toBeVisible();
 
   await factories.getByRole('tab', { name: 'Fabrik 1' }).click();
-  await expect(page.getByLabel('Rate in Stück pro Minute: Science Pack I')).toBeVisible();
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
   await factories.getByRole('tab', { name: 'Fabrik 2' }).click();
   await expect(bot).toBeVisible();
 

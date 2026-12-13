@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { isHandMachine, machinesForRecipe } from '../../core/machines';
+import { isHandMachine, machinesForRecipe, runPowerKW } from '../../core/machines';
 import type { RecipeRun, SolveResult } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -14,6 +14,7 @@ const th = 'px-3 py-2 text-left text-xs font-medium uppercase tracking-wide text
 
 export function ProductionTab({ result }: { result: SolveResult }) {
   const t = useT();
+  const hasPower = !!useData().power;
   return (
     <Card>
       <div className="overflow-x-auto">
@@ -23,6 +24,7 @@ export function ProductionTab({ result }: { result: SolveResult }) {
               <th className={th}>{t.recipe}</th>
               <th className={th}>{t.machine}</th>
               <th className={`${th} text-right`}>{t.machineCount}</th>
+              {hasPower && <th className={`${th} text-right`}>{t.power}</th>}
               <th className={th}>{t.ingredients}</th>
               <th className={th}>{t.products}</th>
             </tr>
@@ -98,6 +100,11 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
       <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">
         {roundMachines ? <WholeMachines exact={run.machines} /> : <span className="text-base font-semibold">{f.machines(run.machines)}</span>}
       </td>
+      {data.power && (
+        <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-zinc-300">
+          {f.power(runPowerKW(data, run.machineId, run.machines, roundMachines))}
+        </td>
+      )}
       <td className="px-3 py-2">
         <FlowList flows={run.inputs} />
       </td>

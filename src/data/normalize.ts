@@ -43,78 +43,119 @@ export function normalizeGameData(
   const machinesFile: MachinesFile = machinesFileSchema.parse(rawMachines);
   const tagsFile: TagsFile = tagsFileSchema.parse(rawTags);
 
-  const machines = new Map<string, Machine>();
-  const machinesByTag = new Map<string, Machine[]>();
-  for (const [key, m] of Object.entries(machinesFile.machines)) {
-    const machine: Machine = {
-      id: key,
-      gameId: m.identifier ?? key,
-      name: m.name,
-      tags: m.craftingTags,
-      speed: m.craftingSpeedMultiplier,
-    };
-    machines.set(key, machine);
-    for (const tag of machine.tags) {
-      const list = machinesByTag.get(tag) ?? [];
-      list.push(machine);
-      machinesByTag.set(tag, list);
-    }
-  }
-  for (const list of machinesByTag.values()) list.sort((a, b) => a.speed - b.speed);
+  const machines: Machine[] = Object.entries(machinesFile.machines).map(([key, m]) => ({
+    id: key,
+    gameId: m.identifier ?? key,
+    name: m.name,
+    tags: m.craftingTags,
+    speed: m.craftingSpeedMultiplier,
+  }));
+  const tagNames = new Map(tagsFile.tags.map((t) => [t.identifier, t.name || prettifyId(t.identifier)]));
 
-  const tagNames = new Map<string, string>();
-  for (const t of tagsFile.tags) tagNames.set(t.identifier, t.name || prettifyId(t.identifier));
-
-  const recipes = new Map<string, Recipe>();
-  const producers = new Map<string, string[]>();
-  const consumers = new Map<string, string[]>();
-  const nameCandidates = new Map<string, { recipeId: string; name: string }[]>();
   const fluids = new Set<string>();
-  const allItems = new Set<string>();
-
+  const nameCandidates = new Map<string, { recipeId: string; name: string }[]>();
   const toIO = (io: RecipesFile['recipes'][number]['inputs'][number]): RecipeIO => {
     if (io.type === 'fluid') fluids.add(io.identifier);
-    allItems.add(io.identifier);
-    const chance = io.chance ?? 1;
-    return { itemId: io.identifier, amount: io.amount * chance, baseAmount: io.amount, chance };
+    return toRecipeIO(io.identifier, io.amount, io.chance);
   };
-
-  for (const r of recipesFile.recipes) {
-    const tags = r.tags;
-    const recipe: Recipe = {
-      id: r.identifier,
-      name: r.name || prettifyId(r.identifier),
-      timeMs: r.timeMs,
-      inputs: r.inputs.map(toIO),
-      outputs: r.outputs.map(toIO),
-      tags,
-      handOnly: tags.length > 0 && tags.every((t) => t === HAND_TAG),
-    };
-    recipes.set(recipe.id, recipe);
+  const recipes = recipesFile.recipes.map((r): Recipe => {
+    const recipe = toRecipe(r.identifier, r.name || prettifyId(r.identifier), r.timeMs, r.inputs.map(toIO), r.outputs.map(toIO), r.tags);
+    // A recipe whose id equals its output, or which has a single output, can name that item.
     for (const o of recipe.outputs) {
-      push(producers, o.itemId, recipe.id);
-      // A recipe whose id equals its output, or which has a single output, can name that item.
       if (r.name && (recipe.id === o.itemId || recipe.outputs.length === 1)) {
         push(nameCandidates, o.itemId, { recipeId: recipe.id, name: r.name });
       }
     }
-    for (const i of recipe.inputs) push(consumers, i.itemId, recipe.id);
+    return recipe;
+  });
+
+  const logistics = normalizeLogistics(rawLogistics);
+  const power = logistics && Object.keys(logistics.power).length ? legacyPower(machines, logistics.power) : undefined;
+  return assembleGameData({
+    version,
+    recipes,
+    machines,
+    tagNames,
+    fluids,
+    itemName: (id) => KNOWN_NAMES[id] ?? itemName(id, nameCandidates.get(id) ?? []),
+    extras: { logistics, power },
+  });
+}
+
+/** logistics.json keys power by machine key or building id. */
+function legacyPower(machines: Machine[], kw: Record<string, number>) {
+  const power = new Map<string, number>();
+  for (const m of machines) {
+    const value = kw[m.id] ?? kw[m.gameId];
+    if (value !== undefined) power.set(m.id, value);
+  }
+  return power;
+}
+
+export const toRecipeIO = (itemId: string, amount: number, chance = 1): RecipeIO => ({
+  itemId,
+  amount: amount * chance,
+  baseAmount: amount,
+  chance,
+});
+
+export const toRecipe = (id: string, name: string, timeMs: number, inputs: RecipeIO[], outputs: RecipeIO[], tags: string[]): Recipe => ({
+  id,
+  name,
+  timeMs,
+  inputs,
+  outputs,
+  tags,
+  handOnly: tags.length > 0 && tags.every((t) => t === HAND_TAG),
+});
+
+export interface GameDataParts {
+  version: string;
+  recipes: Recipe[];
+  machines: Machine[];
+  tagNames: Map<string, string>;
+  fluids: Set<string>;
+  itemName: (id: string) => string;
+  extras?: Pick<GameData, 'logistics' | 'power' | 'unlockedBy' | 'researchNames'>;
+}
+
+/** Builds the indexes, items and raw detection shared by both export formats. */
+export function assembleGameData({ version, recipes: list, machines: machineList, tagNames, fluids, itemName, extras }: GameDataParts): GameData {
+  const machines = new Map<string, Machine>();
+  const machinesByTag = new Map<string, Machine[]>();
+  for (const machine of machineList) {
+    machines.set(machine.id, machine);
+    for (const tag of machine.tags) push(machinesByTag, tag, machine);
+  }
+  for (const l of machinesByTag.values()) l.sort((a, b) => a.speed - b.speed);
+
+  const recipes = new Map<string, Recipe>();
+  const producers = new Map<string, string[]>();
+  const consumers = new Map<string, string[]>();
+  const allItems = new Set<string>();
+  for (const recipe of list) {
+    recipes.set(recipe.id, recipe);
+    for (const o of recipe.outputs) {
+      push(producers, o.itemId, recipe.id);
+      allItems.add(o.itemId);
+    }
+    for (const i of recipe.inputs) {
+      push(consumers, i.itemId, recipe.id);
+      allItems.add(i.itemId);
+    }
   }
 
   const { craftable, resources } = findResources(recipes, producers);
-
   const items = new Map<string, Item>();
   for (const id of [...allItems].sort()) {
     items.set(id, {
       id,
-      name: KNOWN_NAMES[id] ?? itemName(id, nameCandidates.get(id) ?? []),
+      name: itemName(id),
       isFluid: fluids.has(id),
       isRaw: !producers.has(id) || resources.has(id) || !craftable.has(id),
     });
   }
-
-  const logistics = normalizeLogistics(rawLogistics);
-  return { version, items, recipes, machines, machinesByTag, tagNames, producers, consumers, logistics };
+  return { version, items, recipes, machines, machinesByTag, tagNames, producers, consumers, ...extras };
 }
 
 /** Invalid logistics data must not break the calculator, so it is dropped instead of thrown. */

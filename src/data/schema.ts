@@ -41,6 +41,8 @@ export const indexFileSchema = z.object({
   versions: z.array(
     z.object({
       version: z.string(),
+      gameVersion: z.string().optional(),
+      channel: z.string().optional(),
       title: z.string().optional(),
       description: z.string().optional(),
       publishedAt: z.string().optional(),

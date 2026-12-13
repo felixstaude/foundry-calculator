@@ -60,6 +60,7 @@ export function Header({ index, loadedVersion, pending }: Props) {
             {index.versions.map((v) => (
               <option key={v.version} value={v.version}>
                 {v.title ?? v.version}
+                {v.channel && v.channel !== 'stable' ? ` (${v.channel === 'beta' ? 'Beta' : v.channel})` : ''}
                 {v.description ? ` – ${v.description}` : ''}
               </option>
             ))}

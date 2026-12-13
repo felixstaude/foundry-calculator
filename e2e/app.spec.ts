@@ -206,3 +206,26 @@ test('factories keep separate plans and undo works per factory', async ({ page }
   await expect(factories.getByRole('tab', { name: 'Bots' })).toHaveAttribute('aria-selected', 'true');
   await expect(bot).toBeVisible();
 });
+
+test('defaults to the newest update, beta included', async ({ page }) => {
+  const index = JSON.parse(readFileSync(new URL('../test/fixtures/v1/index.json', import.meta.url), 'utf8'));
+  const stable = index.versions[0];
+  const beta = { ...stable, version: 'v0.6.0.29665', gameVersion: '0.6.0.29665', channel: 'beta', title: 'Update 5' };
+  const loaded: string[] = [];
+  // Registered after mockData, so these handlers win; the beta reuses the stable fixture files.
+  await page.route('**/foundry-recipe-data/v1/**', (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/^.*\/foundry-recipe-data\//, '');
+    if (path === 'v1/index.json') return route.fulfill({ json: { ...index, latest: stable.version, versions: [stable, beta] } });
+    if (path.startsWith('v1/v0.6.0.29665/')) {
+      loaded.push(path);
+      return route.fallback({ url: route.request().url().replace('v0.6.0.29665', stable.version) });
+    }
+    return route.fallback();
+  });
+
+  await page.goto('./');
+  const select = page.getByRole('combobox', { name: 'Spielversion' });
+  await expect(select).toHaveValue('v0.6.0.29665');
+  await expect(select.locator('option:checked')).toHaveText(/Update 5.*\(Beta\)/);
+  expect(loaded.length).toBeGreaterThan(0);
+});

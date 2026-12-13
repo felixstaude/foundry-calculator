@@ -4,6 +4,7 @@ import type { SolveResult } from '../core/solver';
 import { normalizeFiles } from '../data';
 import type { RawGameFiles } from '../data/files';
 import { loadIndex, loadVersionFiles } from '../data/load';
+import { defaultVersion } from '../data/versions';
 import type { IndexFile } from '../data/schema';
 import { getSolverClient } from '../worker/client';
 import { useStore } from './store';
@@ -29,7 +30,7 @@ export function useGameData(): GameState {
     let cancelled = false;
     (async () => {
       const { format, index } = await loadIndex();
-      const v = version && index.versions.some((x) => x.version === version) ? version : index.latest;
+      const v = version && index.versions.some((x) => x.version === version) ? version : defaultVersion(index);
       const files = await loadVersionFiles(format, v);
       // A newer version request may have started meanwhile; never let an old load reach the worker after it.
       if (cancelled) return;

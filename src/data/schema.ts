@@ -128,6 +128,18 @@ export const logisticsFileSchema = z.object({
       }),
     )
     .default([]),
+  /** Miners whose rate is not confirmed in game yet, e.g. endless miners (rate without power cores). */
+  pendingMiners: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        item: z.string(),
+        perMinuteAtSpeed1: z.number().positive(),
+      }),
+    )
+    .default([])
+    .catch([]),
   /** Fracking towers pump fracking liquid into ore veins for core mining; towers set the capacity. */
   frackingTowers: z
     .array(

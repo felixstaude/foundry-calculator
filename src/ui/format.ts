@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { wholeMachines } from '../core/machines';
 import type { Lang } from '../i18n';
 import { useStore } from '../state/store';
 
@@ -27,8 +28,8 @@ export function formatNumber(n: number, lang: Lang, digits = 2): string {
 /** Exact machine count with 2 decimals plus the rounded-up building count, e.g. "3.42 (4)". */
 export function formatMachines(n: number, lang: Lang): string {
   const exact = formatter(lang, 2).format(n);
-  const ceil = Math.ceil(n - 1e-6);
-  return Math.abs(n - ceil) < 1e-6 ? formatter(lang, 0).format(ceil) : `${exact} (${ceil})`;
+  const ceil = wholeMachines(n);
+  return Math.abs(n - ceil) < 1e-4 ? formatter(lang, 0).format(ceil) : `${exact} (${ceil})`;
 }
 
 /** Share of the built machines' capacity that is used (exact / built), e.g. "86 %". */

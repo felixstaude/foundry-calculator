@@ -197,4 +197,6 @@ export const de: typeof en = {
   coreMiningToggleHint: 'Erzaderschürfer im Kernabbau brauchen Fracking-Flüssigkeit; der Plan stellt sie mit her.',
   coreMiningHint: 'Fracking-Flüssigkeit für die Erzaderschürfer, schon im Plan enthalten. Mining Efficiency senkt den Verbrauch.',
   frackingTowers: '{count} × {name} mit {towers} Türmen ({power})',
+  unverified: 'ungeprüft',
+  unverifiedHint: 'Rate ohne Power-Kerne, im Spiel noch nicht bestätigt.',
 };

@@ -109,3 +109,24 @@ describe('Update 5 logistics: Xeno reactor chain and core mining', () => {
     expect(eff.coreMining![0].perMin).toBeCloseTo(1000);
   });
 });
+
+describe('unconfirmed miners and whole machines', async () => {
+  const { minersFor } = await import('../src/core/logistics');
+  const { wholeMachines } = await import('../src/core/machines');
+  const u5 = JSON.parse(readFileSync(new URL('./fixtures/v1/logistics-v0.6.0.29665.json', import.meta.url), 'utf8'));
+  const d = normalizeV1({ ...v1FixtureFiles(), logistics: u5 }, 'de');
+
+  it('endless miners from pendingMiners mine xeno crystals, marked unverified', () => {
+    const m = minersFor(d.logistics!, {}, '_base_crystal_i', 30)!;
+    expect(m.miner.id).toBe('_base_endless_miner_crystals_i');
+    expect(m.miner.unverified).toBe(true);
+    expect(m.count).toBeCloseTo(3);
+  });
+
+  it('floating point noise above a whole count is no extra building', () => {
+    expect(wholeMachines(1.000002)).toBe(1);
+    expect(wholeMachines(1.01)).toBe(2);
+    expect(wholeMachines(0.00001)).toBe(1);
+    expect(wholeMachines(0)).toBe(0);
+  });
+});

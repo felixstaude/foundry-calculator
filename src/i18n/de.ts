@@ -202,4 +202,5 @@ export const de: typeof en = {
   alternativeRecipe: 'Alternative',
   mining: 'Abbau',
   noMinerData: 'Für diese Spielversion gibt es noch keine Miner-Daten (logistics.json); die Minerzahlen erscheinen, sobald sie veröffentlicht sind.',
+  powerSplit: 'Maschinen {machines} · Miner {miners}',
 };

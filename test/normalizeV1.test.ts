@@ -148,6 +148,9 @@ describe('alternative recipes', () => {
   it('marks side routes, not tiers, and keeps them off by default', async () => {
     const alt = [...en.recipes.values()].filter((r) => r.alternative).map((r) => r.id).sort();
     expect(alt).toEqual(expect.arrayContaining(['_base_ore_technum_crystals', '_base_ore_xenoferrite_crystals']));
+    // Plain names with a qualifier ("Battery (Small)", "Barrel (Empty)") are no alternatives.
+    const names = alt.map((id) => en.recipes.get(id)!.name);
+    expect(names.every((n) => /Alternative|Recycle|Reprocessing|Primitive/.test(n))).toBe(true);
     expect(en.recipes.get('_base_technum_rods_t2')?.alternative ?? false).toBe(false);
     const off = await solve(en, { targets: [{ itemId: '_base_ore_technum', rate: 60 }] });
     expect(off.runs.map((r) => r.recipeId)).not.toContain('_base_ore_technum_crystals');

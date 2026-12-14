@@ -207,4 +207,6 @@ export const en = {
   coreMiningToggleHint: 'Ore vein miners in core mining need fracking liquid; the plan produces it too.',
   coreMiningHint: 'Fracking liquid for the ore vein miners, already part of the plan. Mining Efficiency lowers the use.',
   frackingTowers: '{count} × {name} with {towers} towers ({power})',
+  unverified: 'unverified',
+  unverifiedHint: 'Rate without power cores, not yet confirmed in game.',
 };

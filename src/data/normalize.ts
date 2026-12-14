@@ -166,7 +166,7 @@ export function normalizeLogistics(raw: unknown): Logistics | undefined {
     console.warn('logistics.json ignored:', parsed.error.message);
     return undefined;
   }
-  const { belts, pipes, miners, power, frackingTowers } = parsed.data;
+  const { belts, pipes, miners, power, frackingTowers, pendingMiners } = parsed.data;
   const bySpeed = <T extends { perMin: number }>(list: T[]) => list.sort((a, b) => a.perMin - b.perMin);
   return {
     belts: bySpeed(belts.map((b) => ({ id: b.id, name: b.name, perMin: b.itemsPerMinute }))),
@@ -178,7 +178,16 @@ export function normalizeLogistics(raw: unknown): Logistics | undefined {
       ...(details?.coreMiningFluid?.length && {
         coreMiningFluid: details.coreMiningFluid.map((c) => ({ itemId: c.item, element: c.element, perMin: c.litersPerMinute })),
       }),
-    })),
+    })).concat(
+      // Unconfirmed miners come last, so a confirmed miner for the same item stays the default.
+      pendingMiners.map((m) => ({
+        id: m.id,
+        name: m.name,
+        research: 'mining' as const,
+        outputs: [{ itemId: m.item, perMin: m.perMinuteAtSpeed1 }],
+        unverified: true,
+      })),
+    ),
     power,
     frackingTowers: frackingTowers.map((f) => ({
       id: f.id,

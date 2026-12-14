@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { minersFor, minersOf, type MinerCount } from '../../core/logistics';
-import { runPowerKW } from '../../core/machines';
+import { runPowerKW, wholeMachines } from '../../core/machines';
 import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -46,7 +46,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     for (const run of result.runs) {
       const m = byMachine.get(run.machineId) ?? { exact: 0, built: 0 };
       m.exact += run.machines;
-      m.built += Math.ceil(run.machines - 1e-6);
+      m.built += wholeMachines(run.machines);
       byMachine.set(run.machineId, m);
     }
     return [...byMachine]
@@ -82,7 +82,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         }),
     );
   }, [logistics, imported, inputs, minerByItem, research]);
-  const totalMiners = [...mining.values()].reduce((s, m) => s + Math.ceil(m.count - 1e-6), 0);
+  const totalMiners = [...mining.values()].reduce((s, m) => s + wholeMachines(m.count), 0);
   const achieved = result.items.filter((b) => b.target > 0);
   const warningText = (w: Warning) => {
     switch (w.kind) {
@@ -170,7 +170,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
                   </td>
                   <td className={`${td} text-right tabular-nums`}>
                     <span className="font-medium">{f.num(m.built)}</span>
-                    {!roundMachines && Math.abs(m.exact - m.built) > 1e-6 && (
+                    {!roundMachines && Math.abs(m.exact - m.built) > 1e-4 && (
                       <span className="ml-2 text-xs text-zinc-500">({f.num(m.exact)})</span>
                     )}
                   </td>
@@ -317,7 +317,7 @@ function CoreMiningCard({ flows }: { flows: { itemId: string; perMin: number }[]
                     count: f.machines(count),
                     name: tower.name,
                     towers: best.towers,
-                    power: f.power(Math.ceil(count - 1e-6) * best.powerKW),
+                    power: f.power(wholeMachines(count) * best.powerKW),
                   })}
                 </span>
               )}
@@ -374,12 +374,17 @@ function MinerCell({ itemId, itemName, mined, onChange }: MinerCellProps) {
         >
           {options.map((m) => (
             <option key={m.id} value={m.id}>
-              {m.name}
+              {m.unverified ? `${m.name} (${t.unverified})` : m.name}
             </option>
           ))}
         </select>
       ) : (
         <span className="text-xs text-zinc-400">{mined.miner.name}</span>
+      )}
+      {mined.miner.unverified && (
+        <span title={t.unverifiedHint}>
+          <Badge tone="amber">{t.unverified}</Badge>
+        </span>
       )}
     </div>
   );

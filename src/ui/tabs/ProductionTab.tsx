@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { isHandMachine, machinesForRecipe, runPowerKW } from '../../core/machines';
+import { isHandMachine, machinesForRecipe, runPowerKW, wholeMachines } from '../../core/machines';
 import type { RecipeRun, SolveResult } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -123,7 +123,7 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
 function WholeMachines({ exact }: { exact: number }) {
   const t = useT();
   const f = useFormat();
-  const built = Math.ceil(exact - 1e-6);
+  const built = wholeMachines(exact);
   return (
     <>
       <div className="text-base font-semibold">{f.num(built)}</div>

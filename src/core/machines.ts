@@ -37,6 +37,12 @@ export const isHandMachine = (m: Machine) => m.tags.includes(HAND_TAG);
 /** Crafts per minute of one machine running this recipe. */
 export const craftsPerMinute = (recipe: Recipe, machine: Machine) => (60000 / recipe.timeMs) * machine.speed;
 
+/**
+ * Buildings to place for an exact machine count. The solver's floating point can leave a count a hair
+ * above a whole number (1.000002), which must not become an extra building.
+ */
+export const wholeMachines = (exact: number) => (exact > 0 ? Math.max(1, Math.ceil(exact - 1e-4)) : 0);
+
 /** kW of the machines a run needs (whole machines if asked); hand crafting and machines without power data use none. */
 export const runPowerKW = (data: GameData, machineId: string, machines: number, whole = false) =>
-  (data.power?.get(machineId) ?? 0) * (whole ? Math.ceil(machines - 1e-6) : machines);
+  (data.power?.get(machineId) ?? 0) * (whole ? wholeMachines(machines) : machines);

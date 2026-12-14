@@ -1,5 +1,6 @@
 import type { Messages } from '../i18n';
 import { minersFor } from './logistics';
+import { wholeMachines } from './machines';
 import { HAND_TAG, type GameData } from './model';
 import type { Plan } from './plan';
 import type { SolveResult } from './solver';
@@ -34,7 +35,7 @@ const machineName = (data: GameData, t: Messages, id: string) => {
   const m = data.machines.get(id);
   return m?.tags.includes(HAND_TAG) ? t.handCrafting : (m?.name ?? id);
 };
-const built = (n: number) => Math.ceil(n - 1e-6);
+const built = wholeMachines;
 
 /** Production table as CSV: one row per recipe run with machine counts and item rates per minute. */
 export function productionCsv(data: GameData, result: SolveResult, t: Messages, o: CsvOptions): string {

@@ -17,6 +17,8 @@ export interface Plan {
   /** Items supplied from outside the factory (treated as free inputs). */
   inputs: ItemId[];
   disabledRecipes: RecipeId[];
+  /** Alternative recipes the user switched on; they are off by default. */
+  enabledAlternatives?: RecipeId[];
   /** Machine tier chosen per crafting tag. Default: fastest. */
   tagMachine: Record<Tag, MachineId>;
   /** Machine chosen for one recipe, overrides tagMachine. */
@@ -49,3 +51,8 @@ export const emptyPlan = (): Plan => ({
   recipeMachine: {},
   allowHandCrafting: false,
 });
+
+/** Whether a recipe may run: normal recipes unless disabled, alternatives only when enabled. */
+export function isRecipeEnabled(plan: Pick<Plan, 'disabledRecipes' | 'enabledAlternatives'>, recipe: { id: RecipeId; alternative?: boolean }): boolean {
+  return recipe.alternative ? (plan.enabledAlternatives ?? []).includes(recipe.id) : !plan.disabledRecipes.includes(recipe.id);
+}

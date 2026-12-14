@@ -149,11 +149,11 @@ test('maximize mode scales targets to the resource limits', async ({ page }) => 
   await page.getByRole('radio', { name: 'Maximieren' }).click();
   await expect(page.getByText('Nichts begrenzt die Ziele')).toBeVisible();
 
-  // Limit every resource the plan can switch to; each limit can bring in an alternative route.
+  // Limit every resource the plan can switch to (alternative recipes are off, so no xeno crystals).
   const limit = (item: string) => page.getByLabel(`Limit pro Minute für ${item}`);
   await limit('Geschmolzenes Technum').fill('360');
   await limit('Geschmolzenes Xenoferrit').fill('450');
-  for (const item of ['Xeno-Kristall', 'Technum-Erz-Schotter', 'Xenoferrit-Erz-Schotter']) await limit(item).fill('0');
+  for (const item of ['Technum-Erz-Schotter', 'Xenoferrit-Erz-Schotter']) await limit(item).fill('0');
 
   // 60 Science Packs need 720 Technum and 900 Xenoferrite, so half fits.
   const result = page.getByRole('list', { name: 'Maximiert' });
@@ -264,4 +264,7 @@ test('core mining adds fracking liquid and towers', async ({ page }) => {
   await expect(card).toContainText('Türmen');
   await page.getByRole('tab', { name: 'Produktion' }).click();
   await expect(page.getByRole('row', { name: /Frackingflüssigkeit/ }).first()).toBeVisible();
+  // Miners are listed on the production tab too.
+  const mining = page.locator('section', { has: page.getByRole('heading', { name: /^Abbau/ }) });
+  await expect(mining.getByRole('combobox', { name: 'Miner für Mineralgestein' })).toHaveValue('_base_ore_vein_miner_i');
 });

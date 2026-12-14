@@ -64,7 +64,7 @@ export interface AppState {
   setTarget(index: number, target: Target): void;
   removeTarget(index: number): void;
   toggleInput(itemId: string): void;
-  toggleRecipe(recipeId: string): void;
+  toggleRecipe(recipe: { id: string; alternative?: boolean }): void;
   setTagMachine(tag: string, machineId: string): void;
   setRecipeMachine(recipeId: string, machineId: string | undefined): void;
   setAllowHandCrafting(allow: boolean): void;
@@ -144,8 +144,12 @@ export const useStore = create<AppState>()(
       removeTarget: (index) =>
         set((s) => ({ plan: { ...s.plan, targets: s.plan.targets.filter((_, i) => i !== index) } })),
       toggleInput: (itemId) => set((s) => ({ plan: { ...s.plan, inputs: toggle(s.plan.inputs, itemId) } })),
-      toggleRecipe: (recipeId) =>
-        set((s) => ({ plan: { ...s.plan, disabledRecipes: toggle(s.plan.disabledRecipes, recipeId) } })),
+      toggleRecipe: (recipe) =>
+        set((s) => ({
+          plan: recipe.alternative
+            ? { ...s.plan, enabledAlternatives: toggle(s.plan.enabledAlternatives ?? [], recipe.id) }
+            : { ...s.plan, disabledRecipes: toggle(s.plan.disabledRecipes, recipe.id) },
+        })),
       setTagMachine: (tag, machineId) =>
         set((s) => ({ plan: { ...s.plan, tagMachine: { ...s.plan.tagMachine, [tag]: machineId } } })),
       setRecipeMachine: (recipeId, machineId) =>

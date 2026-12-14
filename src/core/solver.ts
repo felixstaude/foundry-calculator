@@ -1,5 +1,5 @@
 import { inputsFor, POWER_TAG_PREFIX, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
-import type { Plan } from './plan';
+import { isRecipeEnabled, type Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
 import { coreMiningDemand } from './logistics';
 import { targetProducer, targetRates } from './targets';
@@ -100,14 +100,13 @@ export interface BuildOptions {
  */
 export function buildProblem(data: GameData, plan: Plan, strict = true, options: BuildOptions = {}): Problem {
   const { maximize = false } = options;
-  const disabled = new Set(plan.disabledRecipes);
   const inputs = new Set(plan.inputs);
   const targets = options.rates ?? targetRates(data, plan);
   const limits = activeLimits(data, plan);
 
   const recipes: Problem['recipes'] = [];
   for (const recipe of data.recipes.values()) {
-    if (disabled.has(recipe.id)) continue;
+    if (!isRecipeEnabled(plan, recipe)) continue;
     if (!powerRecipeAllowed(recipe, plan)) continue;
     const machine = machineFor(data, plan, recipe);
     if (!machine) continue;

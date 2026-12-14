@@ -1,3 +1,4 @@
+import { isRecipeEnabled } from '../../core/plan';
 import { useEffect, useMemo, useRef } from 'react';
 import { consumersOf, producersOf, recipeRates } from '../../core/codex';
 import { isHandMachine, machinesForRecipe } from '../../core/machines';
@@ -185,7 +186,7 @@ function RecipeBlock({ recipe, current, inUse, toggle }: { recipe: Recipe; curre
   const f = useFormat();
   const plan = useStore((s) => s.plan);
   const toggleRecipe = useStore((s) => s.toggleRecipe);
-  const disabled = plan.disabledRecipes.includes(recipe.id);
+  const disabled = !isRecipeEnabled(plan, recipe);
   const rates = recipeRates(data, plan, recipe);
   const options = machinesForRecipe(data, recipe);
   const machineLabel = (m: (typeof options)[number]) => (isHandMachine(m) ? t.handCrafting : m.name);
@@ -200,12 +201,13 @@ function RecipeBlock({ recipe, current, inUse, toggle }: { recipe: Recipe; curre
             aria-label={`${t.enableRecipe}: ${recipe.name}`}
             className="accent-amber-500"
             checked={!disabled}
-            onChange={() => toggleRecipe(recipe.id)}
+            onChange={() => toggleRecipe(recipe)}
           />
         )}
         <span className={`font-medium ${disabled ? 'text-zinc-500 line-through' : ''}`}>{recipe.name}</span>
         <span className="text-xs text-zinc-500">{fill(t.seconds, { n: f.num(recipe.timeMs / 1000) })}</span>
         <span className="ml-auto flex gap-1">
+          {recipe.alternative && <Badge tone="amber">{t.alternativeRecipe}</Badge>}
           {disabled && <Badge tone="red">{t.disabledRecipe}</Badge>}
           {inUse && <Badge tone="green">{t.inUse}</Badge>}
         </span>

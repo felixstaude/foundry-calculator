@@ -8,6 +8,7 @@ export const planSchema = z.object({
     .default([]),
   inputs: z.array(z.string()).default([]),
   disabledRecipes: z.array(z.string()).default([]),
+  enabledAlternatives: z.array(z.string()).optional(),
   tagMachine: z.record(z.string(), z.string()).default({}),
   recipeMachine: z.record(z.string(), z.string()).default({}),
   allowHandCrafting: z.boolean().default(false),

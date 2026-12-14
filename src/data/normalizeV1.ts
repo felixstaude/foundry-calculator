@@ -61,6 +61,8 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
       r.hiddenInCharacterCrafting ? r.tags.filter((t) => t !== HAND_TAG) : r.tags,
     ),
   );
+  const alternativeIds = alternativeRecipes(recipesFile.recipes);
+  for (const r of recipes) if (alternativeIds.has(r.id)) r.alternative = true;
   const recipeTags = new Map(recipes.map((r) => [r.id, r.tags]));
 
   const power = new Map<string, number>();
@@ -182,4 +184,34 @@ function localizeLogistics(l: Logistics | undefined, name: Lookup): Logistics | 
     miners: l.miners.map(item),
     frackingTowers: l.frackingTowers?.map((x) => ({ ...x, name: name('machines', x.id, x.name) })),
   };
+}
+
+const BASE_AND_QUALIFIER = /^(.*?)\s*\(([^)]+)\)\s*$/;
+
+/**
+ * Side routes to an item that has a normal recipe of the same name: "Technum Ore (Alternative)" next to
+ * "Technum Ore", "Cement (Slag Reprocessing)" next to "Cement", "Xenoferrite Plates (Barrel Recycle)" next
+ * to "Xenoferrite Plates (Tier 1)". Tiers are progression, and "Battery (Small)" or "Barrel (Empty)" are
+ * plain names, so neither counts. Uses the export's English names.
+ */
+export function alternativeRecipes(list: V1Recipes['recipes']): Set<string> {
+  type R = V1Recipes['recipes'][number];
+  const split = (name: string | null | undefined) => {
+    const m = name ? BASE_AND_QUALIFIER.exec(name) : null;
+    return { base: m?.[1] ?? name ?? '', qualifier: m && !/^tier\b/i.test(m[2]) ? m[2] : undefined };
+  };
+  const outputsOf = (r: R) => [...r.outputs.map((o) => o.item), ...r.fluidOutputs.map((o) => o.element)];
+  const producers = new Map<string, R[]>();
+  for (const r of list) for (const id of outputsOf(r)) producers.set(id, [...(producers.get(id) ?? []), r]);
+  const out = new Set<string>();
+  for (const r of list) {
+    const { base, qualifier } = split(r.name);
+    if (!qualifier) continue;
+    // A normal recipe (no qualifier, or a tier) of the same name makes the same item.
+    const hasNormal = outputsOf(r).some((id) =>
+      (producers.get(id) ?? []).some((o) => o !== r && split(o.name).base === base && !split(o.name).qualifier),
+    );
+    if (hasNormal) out.add(r.identifier);
+  }
+  return out;
 }

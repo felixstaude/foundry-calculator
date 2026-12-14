@@ -7,6 +7,8 @@ import { FlowList } from '../components/FlowList';
 import { ItemIcon } from '../components/ItemIcon';
 import { ItemLink } from '../components/ItemLink';
 import { MachineIcon } from '../components/MachineIcon';
+import { MinerCell } from '../components/MinerCell';
+import { useMining } from '../mining';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { formatUtilization, useFormat } from '../format';
@@ -17,7 +19,9 @@ export function ProductionTab({ result }: { result: SolveResult }) {
   const t = useT();
   const hasPower = !!useData().power;
   return (
-    <Card>
+    <div className="space-y-4">
+      <MiningCard result={result} />
+      <Card>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="border-b border-zinc-800">
@@ -37,6 +41,43 @@ export function ProductionTab({ result }: { result: SolveResult }) {
           </tbody>
         </table>
       </div>
+      </Card>
+    </div>
+  );
+}
+
+/** Miners per raw item, so the mining side of the plan is visible next to the machines. */
+function MiningCard({ result }: { result: SolveResult }) {
+  const t = useT();
+  const data = useData();
+  const f = useFormat();
+  const setMiner = useStore((s) => s.setMiner);
+  const mining = useMining(result);
+  if (!data.logistics) return <p className="text-xs text-zinc-500">{t.noMinerData}</p>;
+  if (mining.length === 0) return null;
+  const total = mining.reduce((s, m) => s + wholeMachines(m.mined.count), 0);
+  return (
+    <Card title={`${t.mining} · ${f.num(total)} ${t.miners}`}>
+      <table className="w-full text-sm">
+        <tbody>
+          {mining.map((m) => {
+            const item = itemOf(data, m.itemId);
+            return (
+              <tr key={m.itemId} className="border-t border-zinc-800/70 first:border-t-0">
+                <td className="px-3 py-1.5">
+                  <ItemLink item={item} />
+                </td>
+                <td className="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-zinc-300">
+                  {f.num(m.perMin)} {t.perMinute}
+                </td>
+                <td className="px-3 py-1.5">
+                  <MinerCell itemId={m.itemId} itemName={item.name} mined={m.mined} onChange={setMiner} />
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </Card>
   );
 }

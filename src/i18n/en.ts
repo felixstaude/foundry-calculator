@@ -209,4 +209,7 @@ export const en = {
   frackingTowers: '{count} × {name} with {towers} towers ({power})',
   unverified: 'unverified',
   unverifiedHint: 'Rate without power cores, not yet confirmed in game.',
+  alternativeRecipe: 'Alternative',
+  mining: 'Mining',
+  noMinerData: 'No miner data for this game version yet (logistics.json); miner counts appear once it is published.',
 };

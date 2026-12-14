@@ -44,6 +44,11 @@ export interface Recipe {
   /** Only craftable by hand (tag "character"). */
   handOnly: boolean;
   /**
+   * A side route next to the item's normal recipe ("(Alternative)", "(Barrel Recycle)", "(Slag Reprocessing)").
+   * Off unless the plan enables it. Tier recipes are progression, not alternatives.
+   */
+  alternative?: boolean;
+  /**
    * Extra inputs per craft that depend on the machine variant, e.g. blast furnace hot air:
    * more towers raise speed by 25 % each but hot air only by 12.5 %.
    */

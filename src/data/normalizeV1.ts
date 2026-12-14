@@ -61,6 +61,9 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
       r.hiddenInCharacterCrafting ? r.tags.filter((t) => t !== HAND_TAG) : r.tags,
     ),
   );
+  // The export's own names are English; a qualifier other than "(Tier n)" marks a side route.
+  const alternativeIds = new Set(recipesFile.recipes.filter((r) => isAlternativeName(r.name)).map((r) => r.identifier));
+  for (const r of recipes) if (alternativeIds.has(r.id)) r.alternative = true;
   const recipeTags = new Map(recipes.map((r) => [r.id, r.tags]));
 
   const power = new Map<string, number>();
@@ -183,3 +186,6 @@ function localizeLogistics(l: Logistics | undefined, name: Lookup): Logistics | 
     frackingTowers: l.frackingTowers?.map((x) => ({ ...x, name: name('machines', x.id, x.name) })),
   };
 }
+
+/** "Technum Ore (Alternative)", "Cement (Slag Reprocessing)" — but not "Technum Rods (Tier 2)". */
+export const isAlternativeName = (name: string | null | undefined) => !!name && /\((?!tier\b)[^)]+\)\s*$/i.test(name);

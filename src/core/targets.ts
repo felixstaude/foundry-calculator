@@ -1,6 +1,6 @@
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
 import type { GameData, ItemId, Machine, Recipe } from './model';
-import type { Plan, Target } from './plan';
+import { isRecipeEnabled, type Plan, type Target } from './plan';
 
 export interface TargetProducer {
   recipe: Recipe;
@@ -11,10 +11,9 @@ export interface TargetProducer {
 
 /** The recipe a machine-count target refers to: the item's first enabled recipe that can be built under the plan. */
 export function targetProducer(data: GameData, plan: Plan, itemId: ItemId): TargetProducer | undefined {
-  const disabled = new Set(plan.disabledRecipes);
   for (const id of data.producers.get(itemId) ?? []) {
     const recipe = data.recipes.get(id);
-    if (!recipe || disabled.has(id)) continue;
+    if (!recipe || !isRecipeEnabled(plan, recipe)) continue;
     const machine = machineFor(data, plan, recipe);
     if (!machine || (isHandMachine(machine) && !plan.allowHandCrafting)) continue;
     const amount = recipe.outputs.reduce((s, o) => s + (o.itemId === itemId ? o.amount : 0), 0);

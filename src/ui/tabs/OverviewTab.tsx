@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { minersFor, minersOf, type MinerCount } from '../../core/logistics';
+import type { MinerCount } from '../../core/logistics';
 import { runPowerKW, wholeMachines } from '../../core/machines';
 import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
@@ -8,10 +8,12 @@ import { Badge } from '../components/Badge';
 import { ItemLink } from '../components/ItemLink';
 import { LimitInput } from '../components/LimitInput';
 import { MachineIcon } from '../components/MachineIcon';
+import { MinerCell } from '../components/MinerCell';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { formatUtilization, useFormat } from '../format';
 import { carrierUnit, useCarriers } from '../logistics';
+import { useMining } from '../mining';
 
 const th = 'px-4 py-1.5 text-left text-xs font-medium uppercase tracking-wide text-zinc-500';
 const td = 'px-4 py-1.5';
@@ -25,8 +27,6 @@ export function OverviewTab({ result }: { result: SolveResult }) {
   const targetIds = useStore((s) => s.plan.targets.map((x) => x.itemId).join('\n'));
   const toggleInput = useStore((s) => s.toggleInput);
   const addTarget = useStore((s) => s.addTarget);
-  const minerByItem = useStore((s) => s.plan.minerByItem);
-  const research = useStore((s) => s.plan.research);
   const setMiner = useStore((s) => s.setMiner);
   const carriers = useCarriers();
   const logistics = data.logistics;
@@ -70,18 +70,8 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     [result],
   );
   const rawTotal = imported.reduce((s, b) => s + (itemOf(data, b.itemId).isRaw ? b.imported : 0), 0);
-  // Items marked as input come from outside, so they need no miners.
-  const mining = useMemo(() => {
-    if (!logistics) return new Map<string, MinerCount>();
-    return new Map(
-      imported
-        .filter((b) => !inputs.includes(b.itemId))
-        .flatMap((b) => {
-          const m = minersFor(logistics, { minerByItem, research }, b.itemId, b.imported);
-          return m ? [[b.itemId, m] as const] : [];
-        }),
-    );
-  }, [logistics, imported, inputs, minerByItem, research]);
+  const minedList = useMining(result);
+  const mining = useMemo(() => new Map<string, MinerCount>(minedList.map((m) => [m.itemId, m.mined])), [minedList]);
   const totalMiners = [...mining.values()].reduce((s, m) => s + wholeMachines(m.count), 0);
   const achieved = result.items.filter((b) => b.target > 0);
   const warningText = (w: Warning) => {
@@ -148,6 +138,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
         {logistics && <Stat label={t.miners} value={f.num(totalMiners)} />}
         {data.power && <Stat label={t.totalPower} value={f.power(totalPower)} />}
       </div>
+      {!logistics && <p className="text-xs text-zinc-500">{t.noMinerData}</p>}
 
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <Card title={t.buildings}>
@@ -345,47 +336,6 @@ function CarrierCount({ count, unit }: { count?: number; unit: string }) {
   return (
     <div className="text-xs text-zinc-500">
       {f.num(count)} {unit}
-    </div>
-  );
-}
-
-interface MinerCellProps {
-  itemId: string;
-  itemName: string;
-  mined?: MinerCount;
-  onChange(itemId: string, minerId: string): void;
-}
-
-function MinerCell({ itemId, itemName, mined, onChange }: MinerCellProps) {
-  const t = useT();
-  const data = useData();
-  const f = useFormat();
-  if (!mined) return <span className="text-zinc-600">–</span>;
-  const options = minersOf(data.logistics!, itemId);
-  return (
-    <div className="flex items-center gap-2 whitespace-nowrap">
-      <span className="font-medium tabular-nums">{f.machines(mined.count)}</span>
-      {options.length > 1 ? (
-        <select
-          aria-label={`${t.minerFor} ${itemName}`}
-          className="max-w-40 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-xs"
-          value={mined.miner.id}
-          onChange={(e) => onChange(itemId, e.target.value)}
-        >
-          {options.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.unverified ? `${m.name} (${t.unverified})` : m.name}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <span className="text-xs text-zinc-400">{mined.miner.name}</span>
-      )}
-      {mined.miner.unverified && (
-        <span title={t.unverifiedHint}>
-          <Badge tone="amber">{t.unverified}</Badge>
-        </span>
-      )}
     </div>
   );
 }

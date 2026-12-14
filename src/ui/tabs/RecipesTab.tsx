@@ -1,3 +1,4 @@
+import { isRecipeEnabled } from '../../core/plan';
 import { memo, useMemo, useState } from 'react';
 import type { Item, Recipe, RecipeIO } from '../../core/model';
 import type { SolveResult } from '../../core/solver';
@@ -16,6 +17,7 @@ export function RecipesTab({ result }: { result?: SolveResult }) {
   const query = useStore((s) => s.recipeQuery);
   const setQuery = useStore((s) => s.setRecipeQuery);
   const disabled = useStore((s) => s.plan.disabledRecipes);
+  const enabledAlternatives = useStore((s) => s.plan.enabledAlternatives);
   const [onlyInPlan, setOnlyInPlan] = useState(false);
 
   const multi = useMemo(
@@ -28,7 +30,11 @@ export function RecipesTab({ result }: { result?: SolveResult }) {
   );
   const active = useMemo(() => new Set(result?.runs.map((r) => r.recipeId)), [result]);
   const inPlan = useMemo(() => new Set(result?.items.map((b) => b.itemId)), [result]);
-  const disabledSet = useMemo(() => new Set(disabled), [disabled]);
+  // Recipes that do not run: disabled ones plus alternatives that were not switched on.
+  const disabledSet = useMemo(() => {
+    const plan = { disabledRecipes: disabled, enabledAlternatives };
+    return new Set([...data.recipes.values()].filter((r) => !isRecipeEnabled(plan, r)).map((r) => r.id));
+  }, [data, disabled, enabledAlternatives]);
 
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => {
@@ -99,11 +105,12 @@ const ItemRecipes = memo(function ItemRecipes({ item, recipes, active, disabled 
                 aria-label={`${t.enableRecipe}: ${r.name}`}
                 className="mt-1 accent-amber-500"
                 checked={!disabled.has(r.id)}
-                onChange={() => toggleRecipe(r.id)}
+                onChange={() => toggleRecipe(r)}
               />
               <div className={`min-w-0 flex-1 ${disabled.has(r.id) ? 'opacity-50' : ''}`}>
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{r.name}</span>
+                  {r.alternative && <Badge tone="amber">{t.alternativeRecipe}</Badge>}
                   <span className="text-xs text-zinc-500">{r.tags.map((tag) => data.tagNames.get(tag) ?? tag).join(', ')}</span>
                   {active.has(r.id) && (
                     <Badge tone="green" className="ml-auto">

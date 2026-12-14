@@ -199,4 +199,7 @@ export const de: typeof en = {
   frackingTowers: '{count} × {name} mit {towers} Türmen ({power})',
   unverified: 'ungeprüft',
   unverifiedHint: 'Rate ohne Power-Kerne, im Spiel noch nicht bestätigt.',
+  alternativeRecipe: 'Alternative',
+  mining: 'Abbau',
+  noMinerData: 'Für diese Spielversion gibt es noch keine Miner-Daten (logistics.json); die Minerzahlen erscheinen, sobald sie veröffentlicht sind.',
 };

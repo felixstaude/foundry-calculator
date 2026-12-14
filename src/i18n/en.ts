@@ -212,4 +212,5 @@ export const en = {
   alternativeRecipe: 'Alternative',
   mining: 'Mining',
   noMinerData: 'No miner data for this game version yet (logistics.json); miner counts appear once it is published.',
+  powerSplit: 'Machines {machines} · miners {miners}',
 };

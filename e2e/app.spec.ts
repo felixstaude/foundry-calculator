@@ -264,6 +264,9 @@ test('core mining adds fracking liquid and towers', async ({ page }) => {
   await expect(card).toContainText('Türmen');
   await page.getByRole('tab', { name: 'Produktion' }).click();
   await expect(page.getByRole('row', { name: /Frackingflüssigkeit/ }).first()).toBeVisible();
+  // The production tab has the plan totals too, with the miners' power use.
+  await expect(page.getByText('Strombedarf')).toBeVisible();
+  await expect(page.getByText(/^Maschinen .* · Miner .*W$/)).toBeVisible();
   // Miners are listed on the production tab too.
   const mining = page.locator('section', { has: page.getByRole('heading', { name: /^Abbau/ }) });
   await expect(mining.getByRole('combobox', { name: 'Miner für Mineralgestein' })).toHaveValue('_base_ore_vein_miner_i');

@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import type { MinerCount } from '../../core/logistics';
-import { runPowerKW, wholeMachines } from '../../core/machines';
+import { wholeMachines } from '../../core/machines';
 import type { ItemBalance, SolveResult, Warning } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
@@ -9,6 +9,7 @@ import { ItemLink } from '../components/ItemLink';
 import { LimitInput } from '../components/LimitInput';
 import { MachineIcon } from '../components/MachineIcon';
 import { MinerCell } from '../components/MinerCell';
+import { PlanStats } from '../components/PlanStats';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
 import { formatUtilization, useFormat } from '../format';
@@ -53,9 +54,6 @@ export function OverviewTab({ result }: { result: SolveResult }) {
       .map(([id, v]) => ({ id, name: data.machines.get(id)?.name ?? id, ...v }))
       .sort((a, b) => b.built - a.built);
   }, [result, data]);
-  const totalBuilt = machines.reduce((s, m) => s + m.built, 0);
-  // Same counting as the production table: exact machines, or whole ones when rounding is on.
-  const totalPower = result.runs.reduce((s, r) => s + runPowerKW(data, r.machineId, r.machines, roundMachines), 0);
 
   // Limited items stay listed when the plan no longer uses them, so their limit can be changed back.
   const imported = useMemo(() => {
@@ -69,10 +67,8 @@ export function OverviewTab({ result }: { result: SolveResult }) {
     () => result.items.filter((b) => b.surplus > 0).sort((a, b) => b.surplus - a.surplus),
     [result],
   );
-  const rawTotal = imported.reduce((s, b) => s + (itemOf(data, b.itemId).isRaw ? b.imported : 0), 0);
   const minedList = useMining(result);
   const mining = useMemo(() => new Map<string, MinerCount>(minedList.map((m) => [m.itemId, m.mined])), [minedList]);
-  const totalMiners = [...mining.values()].reduce((s, m) => s + wholeMachines(m.count), 0);
   const achieved = result.items.filter((b) => b.target > 0);
   const warningText = (w: Warning) => {
     switch (w.kind) {
@@ -131,14 +127,7 @@ export function OverviewTab({ result }: { result: SolveResult }) {
 
       {result.coreMining && <CoreMiningCard flows={result.coreMining} />}
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
-        <Stat label={t.buildings} value={f.num(totalBuilt)} />
-        <Stat label={t.recipesUsed} value={f.num(result.runs.length)} />
-        <Stat label={`${t.rawPerMin} ${t.perMinute}`} value={f.num(rawTotal)} />
-        {logistics && <Stat label={t.miners} value={f.num(totalMiners)} />}
-        {data.power && <Stat label={t.totalPower} value={f.power(totalPower)} />}
-      </div>
-      {!logistics && <p className="text-xs text-zinc-500">{t.noMinerData}</p>}
+      <PlanStats result={result} />
 
       <div className="grid gap-4 xl:grid-cols-2 [&>*]:min-w-0">
         <Card title={t.buildings}>
@@ -318,15 +307,6 @@ function CoreMiningCard({ flows }: { flows: { itemId: string; perMin: number }[]
       </ul>
       <p className="px-4 pb-2 text-xs text-zinc-500">{t.coreMiningHint}</p>
     </Card>
-  );
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-lg border border-zinc-800 bg-zinc-900/60 px-4 py-3">
-      <div className="text-xs uppercase tracking-wide text-zinc-500">{label}</div>
-      <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-    </div>
   );
 }
 

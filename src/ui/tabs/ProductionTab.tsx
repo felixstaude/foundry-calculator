@@ -8,6 +8,7 @@ import { ItemIcon } from '../components/ItemIcon';
 import { ItemLink } from '../components/ItemLink';
 import { MachineIcon } from '../components/MachineIcon';
 import { MinerCell } from '../components/MinerCell';
+import { PlanStats } from '../components/PlanStats';
 import { useMining } from '../mining';
 import { Card } from '../components/Section';
 import { itemOf, useData } from '../context';
@@ -20,6 +21,7 @@ export function ProductionTab({ result }: { result: SolveResult }) {
   const hasPower = !!useData().power;
   return (
     <div className="space-y-4">
+      <PlanStats result={result} />
       <MiningCard result={result} />
       <Card>
       <div className="overflow-x-auto">
@@ -53,7 +55,7 @@ function MiningCard({ result }: { result: SolveResult }) {
   const f = useFormat();
   const setMiner = useStore((s) => s.setMiner);
   const mining = useMining(result);
-  if (!data.logistics) return <p className="text-xs text-zinc-500">{t.noMinerData}</p>;
+  if (!data.logistics) return null;
   if (mining.length === 0) return null;
   const total = mining.reduce((s, m) => s + wholeMachines(m.mined.count), 0);
   return (

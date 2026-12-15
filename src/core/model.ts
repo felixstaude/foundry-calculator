@@ -124,6 +124,8 @@ export interface GameData {
   researchNames?: Map<string, string>;
   /** Power plants from logistics.json, for the power calculator. */
   generators?: Generator[];
+  /** Day/night cycle and batteries for solar power. Present when a solar panel is among the generators. */
+  solarStorage?: SolarStorage;
   /** Research projects that cost science packs, for the research calculator. */
   research?: ResearchProject[];
   /** Assembly line details per robot recipe ("al:<object id>"). */
@@ -208,4 +210,17 @@ export interface Generator {
   supplies: { recipeId: RecipeId; name: string }[];
   /** Fluid the plant consumes (turbines), whose producers are the supplies. */
   inputItem?: ItemId;
+  /** Solar panel: outputKW only while the sun shines. */
+  solar?: boolean;
+}
+
+/** What it takes to run solar panels through the night: day/night lengths and the battery types. */
+export interface SolarStorage {
+  /** Seconds of sunlight per game day. */
+  daySec: number;
+  /** Seconds of night per game day. */
+  nightSec: number;
+  batteries: { id: string; name: string; capacityKJ: number }[];
+  /** "data": from the game export; "wiki": wiki and player measurements until the export has them. */
+  source: 'data' | 'wiki';
 }

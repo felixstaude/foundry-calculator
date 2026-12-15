@@ -45,6 +45,12 @@ export function formatPower(kW: number, lang: Lang): string {
   return kW >= 1000 ? `${formatNumber(kW / 1000, lang)} MW` : `${formatNumber(kW, lang, 0)} kW`;
 }
 
+/** Stored energy with a unit: kJ given, shown as MJ or GJ. */
+export function formatEnergy(kJ: number, lang: Lang): string {
+  if (kJ >= 1e6) return `${formatNumber(kJ / 1e6, lang)} GJ`;
+  return kJ >= 1000 ? `${formatNumber(kJ / 1000, lang)} MJ` : `${formatNumber(kJ, lang, 0)} kJ`;
+}
+
 /** Parses user input; accepts both "1.5" and "1,5". */
 export function parseNumber(text: string): number | undefined {
   const s = text.trim().replace(/\s/g, '').replace(',', '.');
@@ -61,6 +67,7 @@ export function useFormat() {
       num: (n: number) => formatNumber(n, lang),
       machines: (n: number) => formatMachines(n, lang),
       power: (kW: number) => formatPower(kW, lang),
+      energy: (kJ: number) => formatEnergy(kJ, lang),
       lang,
     }),
     [lang],

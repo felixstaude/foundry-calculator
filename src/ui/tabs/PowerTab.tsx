@@ -3,6 +3,7 @@ import type { SolveResult } from '../../core/solver';
 import { usePlanTotals } from '../components/PlanStats';
 import { POWER_ITEM } from '../../core/model';
 import { findGenerator, powerPlan } from '../../core/power';
+import { solarNight } from '../../core/solar';
 import { fill, useT } from '../../i18n';
 import { usePlanSolve } from '../../state/game';
 import { POWER_UNIT_KW, useStore, type PowerUnit } from '../../state/store';
@@ -34,7 +35,14 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
   // Share of the produced power that the plants' own supply chain uses (pumps, miners, crushers …).
   // The chain scales linearly with the output, so one solve gives the share and the gross output follows.
   const [ownShare, setOwnShare] = useState(0);
-  const kW = roundKW(demandKW / (1 - ownShare));
+  // Solar around the clock: more panels, whose surplus by day charges the batteries for the night.
+  const storage = generator?.solar ? data.solarStorage : undefined;
+  const battery = storage && (storage.batteries.find((b) => b.id === calc.battery) ?? storage.batteries[0]);
+  const night =
+    generator && storage && battery && (calc.night ?? true)
+      ? solarNight(demandKW, generator.outputKW, battery.capacityKJ, storage)
+      : undefined;
+  const kW = roundKW((night?.panelKW ?? demandKW) / (1 - ownShare));
   const plan = useMemo(
     () => powerPlan(data, base, { kW, source: generator?.id, supply: calc.supply }),
     [data, base, kW, generator?.id, calc.supply],
@@ -54,7 +62,6 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
   const plants = result?.runs.filter((r) => r.outputs.some((o) => o.itemId === POWER_ITEM)) ?? [];
   const raw =
     result?.items.filter((i) => i.imported > 1e-9).map((i) => ({ itemId: i.itemId, perMin: i.imported })) ?? [];
-  const isSolar = generator && !generator.supplies.length && !generator.inputItem;
 
   return (
     <div className="space-y-4">
@@ -118,6 +125,32 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
               ))}
             </select>
           </label>
+          {storage && (
+            <label className="flex items-center gap-2 self-center text-sm text-zinc-300">
+              <input
+                type="checkbox"
+                checked={calc.night ?? true}
+                onChange={(e) => setCalc((c) => ({ ...c, night: e.target.checked }))}
+              />
+              {t.powerSolarNight}
+            </label>
+          )}
+          {night && storage && storage.batteries.length > 1 && (
+            <label className={label}>
+              {t.powerBattery}
+              <select
+                className={field}
+                value={battery?.id}
+                onChange={(e) => setCalc((c) => ({ ...c, battery: e.target.value }))}
+              >
+                {storage.batteries.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name} ({f.energy(b.capacityKJ)})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {generator && generator.supplies.length > 1 && (
             <label className={label}>
               {t.powerSupply}
@@ -137,7 +170,7 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
           )}
         </div>
         <p className="px-4 pb-3 text-xs text-zinc-500">
-          {t.powerHint} {isSolar && t.powerSolarNote}
+          {t.powerHint} {generator?.solar && !night && t.powerSolarNote}
         </p>
         {result && ownShare > 0 && (
           <p className="px-4 pb-3 text-sm text-zinc-300" data-testid="power-breakdown">
@@ -157,6 +190,37 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
       )}
       {result && (
         <>
+          {night && storage && battery && (
+            <Card title={t.powerStorage}>
+              <div className="space-y-2 p-4 text-sm" data-testid="solar-storage">
+                <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
+                  <dt className="text-zinc-400">{t.powerSolarPanels}</dt>
+                  <dd className="tabular-nums text-zinc-100">
+                    {f.machines(plants.reduce((sum, r) => sum + r.machines, 0))} × {generator?.name}
+                  </dd>
+                  <dt className="text-zinc-400">{t.powerSolarBatteries}</dt>
+                  <dd className="tabular-nums text-zinc-100">
+                    {f.machines(night.batteries)} × {battery.name}
+                  </dd>
+                  <dt className="text-zinc-400">{t.powerSolarRatio}</dt>
+                  <dd className="tabular-nums text-zinc-100">
+                    {fill(t.powerSolarRatioValue, { ratio: f.num(night.panelsPerBattery) })}
+                  </dd>
+                </dl>
+                <p className="text-zinc-300">
+                  {fill(t.powerSolarSplit, {
+                    total: f.power(night.panelKW),
+                    demand: f.power(demandKW),
+                    charge: f.power(night.chargeKW),
+                  })}
+                </p>
+                <p className="text-xs text-zinc-500">
+                  {fill(t.powerSolarCycle, { day: f.num(storage.daySec), night: f.num(storage.nightSec) })}{' '}
+                  {storage.source === 'wiki' && t.powerSolarWiki}
+                </p>
+              </div>
+            </Card>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             <Card title={t.powerPlants}>
               <ul className="space-y-1 p-4 text-sm">

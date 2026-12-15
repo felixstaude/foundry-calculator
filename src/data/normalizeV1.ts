@@ -1,6 +1,6 @@
 import { logisticsProduction, type Fuel } from './logisticsRecipes';
-import { logisticsFileSchema } from './schema';
-import { HAND_TAG, POWER_ITEM, type GameData, type Logistics, type Machine, type Recipe } from '../core/model';
+import { logisticsFileSchema, type LogisticsFile } from './schema';
+import { HAND_TAG, POWER_ITEM, type GameData, type Logistics, type Machine, type Recipe, type SolarStorage } from '../core/model';
 import type { V1Files } from './files';
 import { assemblyLineProduction } from './assemblyLine';
 import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
@@ -190,9 +190,29 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
       researchNames,
       research: projects,
       ...(extra.generators.length && { generators: extra.generators }),
+      ...(extra.generators.some((g) => g.solar) && {
+        solarStorage: solarStorage(parsedLogistics?.success ? parsedLogistics.data : undefined, name),
+      }),
       ...(al.lines.size && { assemblyLines: al.lines }),
     },
   });
+}
+
+/**
+ * Day/night cycle and batteries from logistics.json. Older exports have neither; then the values come from the
+ * Foundry wiki (Battery (Large) stores 1000 MJ) and player measurements (825 s sun, 975 s night per 30 min day).
+ */
+function solarStorage(file: LogisticsFile | undefined, name: Lookup): SolarStorage {
+  const batteries = (file?.batteries ?? []).map((b) => ({ id: b.id, name: name('machines', b.id, b.name), capacityKJ: b.capacityKJ }));
+  const cycle = file?.solarCycle;
+  return {
+    daySec: cycle?.daySec ?? 825,
+    nightSec: cycle?.nightSec ?? 975,
+    batteries: batteries.length
+      ? batteries.sort((a, b) => b.capacityKJ - a.capacityKJ)
+      : [{ id: '_base_battery_ii', name: name('machines', '_base_battery_ii', 'Battery (Large)'), capacityKJ: 1_000_000 }],
+    source: cycle && batteries.length ? 'data' : 'wiki',
+  };
 }
 
 const machine = (id: string, name: string, tags: string[], speed: number): Machine => ({

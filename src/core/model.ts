@@ -221,6 +221,8 @@ export interface SolarStorage {
   /** Seconds of night per game day. */
   nightSec: number;
   batteries: { id: string; name: string; capacityKJ: number }[];
+  /** Output curve per panel id: [seconds since sunrise, kW]. Missing = full output for the whole time of sun. */
+  profiles?: Record<string, [number, number][]>;
   /** "data": from the game export; "wiki": wiki and player measurements until the export has them. */
   source: 'data' | 'wiki';
 }

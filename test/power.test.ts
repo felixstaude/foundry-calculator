@@ -157,15 +157,29 @@ describe('solar around the clock', () => {
     expect(data.solarStorage!.batteries[0]).toMatchObject({ id: '_base_battery_ii', capacityKJ: 1_000_000 });
   });
 
-  it('large panels and large batteries: about 3.44 panels per battery', () => {
-    const n = solarNight(298, 650, 1_000_000, { daySec: 825, nightSec: 975 });
+  // Update 5 values from the game (extractor solarCycle): 843.75 s sun, 956.25 s night.
+  const cycle = { daySec: 843.75, nightSec: 956.25 };
+  const large: [number, number][] = [[0, 650], [843.75, 650]];
+  const small: [number, number][] = [[0, 100], [253.125, 300], [590.625, 300], [843.75, 100]];
+
+  it('large panels: average 304.69 kW, the night needs 956.25 s of the demand', () => {
+    const m = solarNight(1000, large, 1_000_000, cycle);
+    expect(m.panels).toBeCloseTo(1000 / 304.6875, 2);
+    expect(m.batteries).toBeCloseTo(0.95625, 3);
+    expect(m.panelsPerBattery).toBeCloseTo(3.43, 2);
+    expect(m.peakKW).toBeCloseTo(m.panels * 650, 1);
+  });
+
+  it('small panels: average 112.5 kW; dawn and dusk below the demand need more than the night alone', () => {
+    const m = solarNight(1000, small, 250_000, cycle);
+    expect(m.panels).toBeCloseTo(1000 / 112.5, 2);
+    expect(m.batteries * 250_000).toBeGreaterThan(1000 * 956.25);
+    expect(m.panels / m.batteries).toBeCloseTo(m.panelsPerBattery, 6);
+  });
+
+  it('wiki fallback: about 3.44 large panels per large battery', () => {
+    const n = solarNight(298, [[0, 650], [825, 650]], 1_000_000, { daySec: 825, nightSec: 975 });
     expect(n.panelsPerBattery).toBeCloseTo(3.44, 2);
-    // 10 MW: panel output 10 MW × 1800 / 825; batteries 10 MW × 975 s / 1000 MJ.
-    const m = solarNight(10000, 650, 1_000_000, { daySec: 825, nightSec: 975 });
-    expect(m.panelKW).toBeCloseTo(21818.18, 1);
-    expect(m.chargeKW).toBeCloseTo(11818.18, 1);
-    expect(m.batteries).toBeCloseTo(9.75);
-    expect(m.panelKW / 650 / m.batteries).toBeCloseTo(m.panelsPerBattery);
   });
 
   it('takes batteries and the day cycle from logistics.json when the export has them', () => {
@@ -178,12 +192,13 @@ describe('solar around the clock', () => {
             { id: '_base_battery_i', name: 'Battery (Small)', capacityKJ: 100_000 },
             { id: '_base_battery_ii', name: 'Battery (Large)', capacityKJ: 1_000_000 },
           ],
-          solarCycle: { daySec: 900, nightSec: 900 },
+          solarCycle: { daySec: 900, nightSec: 900, panels: [{ id: '_base_solar_panel_i', profile: [[0, 100], [900, 100]] }] },
         },
       },
       'de',
     );
     expect(d.solarStorage).toMatchObject({ daySec: 900, nightSec: 900, source: 'data' });
+    expect(d.solarStorage!.profiles).toEqual({ _base_solar_panel_i: [[0, 100], [900, 100]] });
     expect(d.solarStorage!.batteries.map((b) => b.id)).toEqual(['_base_battery_ii', '_base_battery_i']);
   });
 });

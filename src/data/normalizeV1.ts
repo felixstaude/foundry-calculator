@@ -219,6 +219,7 @@ function solarStorage(file: LogisticsFile | undefined, name: Lookup): SolarStora
   return {
     daySec: cycle?.daySec ?? 825,
     nightSec: cycle?.nightSec ?? 975,
+    ...(cycle?.panels.length && { profiles: Object.fromEntries(cycle.panels.map((p) => [p.id, p.profile])) }),
     batteries: batteries.length
       ? batteries.sort((a, b) => b.capacityKJ - a.capacityKJ)
       : [{ id: '_base_battery_ii', name: name('machines', '_base_battery_ii', 'Battery (Large)'), capacityKJ: 1_000_000 }],

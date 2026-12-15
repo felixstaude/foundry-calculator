@@ -89,7 +89,7 @@ test('CSV download and summary copy', async ({ page }) => {
   const text = await page.evaluate(() => navigator.clipboard.readText());
   expect(text).toContain('Ziele:\n- 60/min Forschungspaket I');
   expect(text).toContain('Geschmolzenes Technum');
-  expect(text).toContain('#p=');
+  expect(text).toContain('#s=');
 });
 
 test('graph: PNG download and node click opens the drawer', async ({ page }) => {

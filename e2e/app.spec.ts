@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import lz from 'lz-string';
 import { expect, test } from '@playwright/test';
 import { germanUi, mockData } from './mockData';
 
@@ -66,7 +67,8 @@ test('a shared link restores the plan', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Link kopieren' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
-  expect(url).toContain('#p=');
+  expect(url).toContain('#s=');
+  expect(url.length).toBeLessThan(200);
 
   // Opens as a new factory named after the first target; the existing one stays.
   await page.getByRole('button', { name: 'Neue Fabrik' }).click();
@@ -74,9 +76,19 @@ test('a shared link restores the plan', async ({ page }) => {
   await page.goto(url);
   await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
   const tab = page.getByRole('tablist', { name: 'Fabriken' }).getByRole('tab');
-  await expect(tab).toHaveText(['Fabrik 1', 'Fabrik 2', 'Forschungspaket I']);
+  // Unnamed factories show their outputs; the empty one keeps its default name.
+  await expect(tab).toHaveText(['Forschungspaket I', 'Fabrik 2', 'Forschungspaket I']);
   await expect(tab.last()).toHaveAttribute('aria-selected', 'true');
-  expect(page.url()).not.toContain('#p=');
+  expect(page.url()).not.toContain('#s=');
+});
+
+test('old long links (#p=) still open', async ({ page }) => {
+  // Encoded with the original long format: lz-string of {v:1, plan} with Forschungspaket I at 60/min.
+  const old = lz.compressToEncodedURIComponent(
+    JSON.stringify({ v: 1, plan: { targets: [{ itemId: '_base_science_pack_i', rate: 60 }] } }),
+  );
+  await page.goto(`./#p=${old}`);
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
 });
 
 // Test values only, not game data.
@@ -177,6 +189,9 @@ test('factories keep separate plans and undo works per factory', async ({ page }
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
 
+  // The tab title follows the outputs while the factory has no name of its own.
+  await expect(factories.getByRole('tab', { name: 'Forschungspaket I' })).toHaveAttribute('aria-selected', 'true');
+
   await page.getByRole('button', { name: 'Neue Fabrik' }).click();
   await expect(factories.getByRole('tab', { name: 'Fabrik 2' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toHaveCount(0);
@@ -186,9 +201,9 @@ test('factories keep separate plans and undo works per factory', async ({ page }
   const bot = page.getByLabel('Rate in Stück pro Minute: Bediener-Bot');
   await expect(bot).toBeVisible();
 
-  await factories.getByRole('tab', { name: 'Fabrik 1' }).click();
+  await factories.getByRole('tab', { name: 'Forschungspaket I' }).click();
   await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
-  await factories.getByRole('tab', { name: 'Fabrik 2' }).click();
+  await factories.getByRole('tab', { name: 'Bediener-Bot' }).click();
   await expect(bot).toBeVisible();
 
   // Focus outside text fields, then undo the target add with the keyboard; redo with the button.
@@ -199,12 +214,17 @@ test('factories keep separate plans and undo works per factory', async ({ page }
   await expect(bot).toBeVisible();
 
   // Rename inline, reload: factories are persisted.
-  await factories.getByRole('tab', { name: 'Fabrik 2' }).dblclick();
+  await factories.getByRole('tab', { name: 'Bediener-Bot' }).dblclick();
   await page.getByLabel('Name der Fabrik').fill('Bots');
   await page.keyboard.press('Enter');
   await page.reload();
   await expect(factories.getByRole('tab', { name: 'Bots' })).toHaveAttribute('aria-selected', 'true');
   await expect(bot).toBeVisible();
+
+  // Closing a tab removes that factory.
+  page.once('dialog', (d) => d.accept());
+  await page.getByRole('button', { name: 'Fabrik schließen: Bots' }).click();
+  await expect(factories.getByRole('tab')).toHaveText(['Forschungspaket I']);
 });
 
 test('defaults to the newest update, beta included', async ({ page }) => {
@@ -270,4 +290,18 @@ test('core mining adds fracking liquid and towers', async ({ page }) => {
   // Miners are listed on the production tab too.
   const mining = page.locator('section', { has: page.getByRole('heading', { name: /^Abbau/ }) });
   await expect(mining.getByRole('combobox', { name: 'Miner für Mineralgestein' })).toHaveValue('_base_ore_vein_miner_i');
+});
+
+test('research calculator: servers for a pack rate', async ({ page }) => {
+  await mockData(page);
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'Forschung', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Forschung', exact: true }).selectOption('_base_assembler_ii');
+  await page.getByLabel('Vorgabe').selectOption('packs');
+  await page.getByLabel('Anzahl').fill('40');
+  // 15 s per pack: one server uses 4 packs/min of each type.
+  await expect(page.getByTestId('research-servers')).toContainText('10');
+  await page.getByRole('button', { name: 'Pakete als Ziele in die Fabrik' }).click();
+  await expect(page.getByRole('tab', { name: 'Produktion' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel(/Forschungspaket II/).first()).toBeVisible();
 });

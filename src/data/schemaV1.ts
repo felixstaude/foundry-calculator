@@ -59,7 +59,14 @@ export const v1MachinesSchema = z.object({
 });
 
 export const v1ResearchSchema = z.object({
-  research: z.array(named).default([]),
+  research: z
+    .array(
+      named.extend({
+        secondsPerScienceItem: z.number().positive().nullish(),
+        cost: z.array(z.object({ item: z.string(), amount: z.number() })).nullish(),
+      }),
+    )
+    .default([]),
   explorationUnlocks: z.array(z.object({ identifier: z.string(), title: z.string().nullish() })).default([]),
 });
 

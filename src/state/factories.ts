@@ -19,6 +19,16 @@ export function nextFactoryName(factories: readonly Factory[], base: string): st
   for (let n = factories.length + 1; ; n++) if (!names.has(`${base} ${n}`)) return `${base} ${n}`;
 }
 
+/** "Fabrik 3" / "Factory 3": a name nobody chose, so the tab shows the factory's outputs instead. */
+export const isDefaultName = (name: string) => /^(Fabrik|Factory) \d+$/.test(name);
+
+/** Tab title: the chosen name, or for a default name the target items ("Science Pack I + Science Pack II"). */
+export function factoryTitle(f: Pick<Factory, 'name' | 'plan'>, itemName: (id: string) => string): string {
+  if (!isDefaultName(f.name) || f.plan.targets.length === 0) return f.name;
+  const names = f.plan.targets.map((t) => itemName(t.itemId));
+  return names.length > 3 ? `${names.slice(0, 3).join(' + ')} +${names.length - 3}` : names.join(' + ');
+}
+
 /** `name`, or `name (2)`, `name (3)`… if it is taken. */
 export function uniqueName(factories: readonly Factory[], name: string): string {
   const names = new Set(factories.map((f) => f.name));

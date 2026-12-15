@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { fill, useT } from '../../i18n';
-import { exportFactories, importFactories } from '../../state/factories';
+import { exportFactories, factoryTitle, importFactories, type Factory } from '../../state/factories';
 import { syncedFactories, useStore } from '../../state/store';
 import { IconButton } from '../components/IconButton';
 import { itemOf, useData } from '../context';
 
-/** Saved factories as tabs, with new / rename / duplicate / delete / export / import. */
+/** Factories as browser-like tabs: new, close, rename (double-click), and a menu for duplicate / export / import. */
 export function FactoryBar() {
   const t = useT();
   const data = useData();
   const factories = useStore((s) => s.factories);
   const activeId = useStore((s) => s.activeId);
+  const plan = useStore((s) => s.plan);
   const sharedFactoryId = useStore((s) => s.sharedFactoryId);
   const { newFactory, switchFactory, renameFactory, nameSharedFactory } = useStore.getState();
   const [editing, setEditing] = useState<string>();
@@ -29,12 +30,19 @@ export function FactoryBar() {
     return () => clearTimeout(timer);
   }, [status]);
 
+  const titleOf = (f: Factory) => factoryTitle(f.id === activeId ? { ...f, plan } : f, (id) => itemOf(data, id).name);
+  const close = (f: Factory) => {
+    if (window.confirm(fill(t.deleteFactoryConfirm, { name: titleOf(f) }))) useStore.getState().deleteFactory(f.id);
+  };
+
   return (
-    <div className="border-b border-zinc-800 px-3 py-2">
-      <div className="flex items-start gap-1">
-        <div role="tablist" aria-label={t.factories} className="flex min-w-0 flex-1 flex-wrap gap-1">
-          {factories.map((f) =>
-            editing === f.id ? (
+    <div className="border-b border-zinc-800 bg-zinc-950 px-2 pt-1.5">
+      <div className="flex items-end gap-1">
+        <div role="tablist" aria-label={t.factories} className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto">
+          {factories.map((f) => {
+            const active = f.id === activeId;
+            const title = titleOf(f);
+            return editing === f.id ? (
               <RenameInput
                 key={f.id}
                 label={t.factoryName}
@@ -45,30 +53,46 @@ export function FactoryBar() {
                 }}
               />
             ) : (
-              <button
+              <div
                 key={f.id}
-                type="button"
-                role="tab"
-                aria-selected={f.id === activeId}
-                title={f.id === activeId ? `${f.name} – ${t.renameHint}` : f.name}
-                className={`max-w-40 truncate rounded px-2 py-1 text-sm ${
-                  f.id === activeId ? 'bg-zinc-800 font-medium text-zinc-50' : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200'
+                className={`group flex max-w-56 shrink-0 items-center rounded-t-md border border-b-0 ${
+                  active ? 'border-zinc-700 bg-zinc-900 text-zinc-50' : 'border-transparent text-zinc-400 hover:bg-zinc-900/60 hover:text-zinc-200'
                 }`}
-                onClick={() => switchFactory(f.id)}
-                onDoubleClick={() => setEditing(f.id)}
               >
-                {f.name}
-              </button>
-            ),
-          )}
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  title={active ? `${title} – ${t.renameHint}` : title}
+                  className={`min-w-0 truncate py-1.5 pl-3 pr-1 text-sm ${active ? 'font-medium' : ''}`}
+                  onClick={() => switchFactory(f.id)}
+                  onDoubleClick={() => setEditing(f.id)}
+                >
+                  {title}
+                </button>
+                {factories.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`${t.closeFactory}: ${title}`}
+                    className={`mr-1 rounded px-1 text-xs text-zinc-500 hover:bg-zinc-700 hover:text-zinc-100 ${active ? '' : 'opacity-0 group-hover:opacity-100'}`}
+                    onClick={() => close(f)}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            );
+          })}
+          <IconButton label={t.newFactory} onClick={newFactory}>
+            +
+          </IconButton>
         </div>
-        <IconButton label={t.newFactory} onClick={newFactory}>
-          +
-        </IconButton>
-        <FactoryMenu onRename={() => setEditing(activeId)} onStatus={setStatus} />
+        <div className="pb-1">
+          <FactoryMenu onRename={() => setEditing(activeId)} onStatus={setStatus} />
+        </div>
       </div>
       {status && (
-        <p role="status" className={`mt-1 text-xs ${status.error ? 'text-red-400' : 'text-zinc-400'}`}>
+        <p role="status" className={`pb-1 text-xs ${status.error ? 'text-red-400' : 'text-zinc-400'}`}>
           {status.text}
         </p>
       )}

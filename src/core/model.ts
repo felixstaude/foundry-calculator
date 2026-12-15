@@ -119,7 +119,21 @@ export interface GameData {
   researchNames?: Map<string, string>;
   /** Power plants from logistics.json, for the power calculator. */
   generators?: Generator[];
+  /** Research projects that cost science packs, for the research calculator. */
+  research?: ResearchProject[];
 }
+
+/** One research project: a research server uses one of each pack every `secondsPerPack` seconds. */
+export interface ResearchProject {
+  id: string;
+  name: string;
+  secondsPerPack: number;
+  /** Packs of each type needed to finish the research once. */
+  cost: { itemId: ItemId; amount: number }[];
+}
+
+/** Building that runs research. */
+export const RESEARCH_SERVER = '_base_research_entity';
 
 export const HAND_TAG = 'character';
 

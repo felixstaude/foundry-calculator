@@ -93,6 +93,19 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     ...research.explorationUnlocks.map((x) => [x.identifier, name('explorationUnlocks', x.identifier, x.title)] as const),
   ]);
 
+  const projects = research.research.flatMap((x) =>
+    x.secondsPerScienceItem && x.cost?.length
+      ? [
+          {
+            id: x.identifier,
+            name: researchNames.get(x.identifier) ?? x.identifier,
+            secondsPerPack: x.secondsPerScienceItem,
+            cost: x.cost.map((c) => ({ itemId: c.item, amount: c.amount })),
+          },
+        ]
+      : [],
+  );
+
   const logistics = localizeLogistics(normalizeLogistics(files.logistics), name);
   // machines.json has 0 kW for some buildings (research server, air intake, hot air stove); logistics.json carries the real values.
   for (const [id, kw] of Object.entries(logistics?.power ?? {})) if (power.has(id)) power.set(id, kw);
@@ -149,7 +162,7 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
         : fluids.has(id)
           ? name('elements', id, elements.get(id))
           : name('items', id, items.get(id)),
-    extras: { logistics, power, unlockedBy, researchNames, ...(extra.generators.length && { generators: extra.generators }) },
+    extras: { logistics, power, unlockedBy, researchNames, research: projects, ...(extra.generators.length && { generators: extra.generators }) },
   });
 }
 

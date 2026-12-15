@@ -280,3 +280,17 @@ test('core mining adds fracking liquid and towers', async ({ page }) => {
   const mining = page.locator('section', { has: page.getByRole('heading', { name: /^Abbau/ }) });
   await expect(mining.getByRole('combobox', { name: 'Miner für Mineralgestein' })).toHaveValue('_base_ore_vein_miner_i');
 });
+
+test('research calculator: servers for a pack rate', async ({ page }) => {
+  await mockData(page);
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'Forschung', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Forschung', exact: true }).selectOption('_base_assembler_ii');
+  await page.getByLabel('Vorgabe').selectOption('packs');
+  await page.getByLabel('Anzahl').fill('40');
+  // 15 s per pack: one server uses 4 packs/min of each type.
+  await expect(page.getByTestId('research-servers')).toContainText('10');
+  await page.getByRole('button', { name: 'Pakete als Ziele in die Fabrik' }).click();
+  await expect(page.getByRole('tab', { name: 'Produktion' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByLabel(/Forschungspaket II/).first()).toBeVisible();
+});

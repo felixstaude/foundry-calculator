@@ -17,7 +17,7 @@ import {
 import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
 import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research';
 export type PowerUnit = 'kW' | 'MW' | 'GW';
 
 /** Input of the separate power calculator: how much power, from which plant type, running on what. */

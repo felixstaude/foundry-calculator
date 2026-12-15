@@ -37,7 +37,7 @@ export function MainArea({ solve }: { solve: SolveState }) {
 
   let body;
   if (tab === 'recipes') body = <RecipesTab result={ready ? result : undefined} />;
-  else if (tab === 'power') body = <PowerTab />;
+  else if (tab === 'power') body = <PowerTab factory={ready && hasTargets ? result : undefined} />;
   else if (tab === 'research') body = <ResearchTab />;
   else if (tab === 'codex') body = <CodexTab result={ready && hasTargets ? result : undefined} />;
   else if (!hasTargets) body = <EmptyState />;

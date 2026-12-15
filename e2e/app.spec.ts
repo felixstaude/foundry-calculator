@@ -305,3 +305,23 @@ test('research calculator: servers for a pack rate', async ({ page }) => {
   await expect(page.getByRole('tab', { name: 'Produktion' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByLabel(/Forschungspaket II/).first()).toBeVisible();
 });
+
+test('power calculator takes the factory demand and adds the chain\'s own use', async ({ page }) => {
+  const draft = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
+  await mockData(page, { logistics: draft });
+  await page.goto('./');
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Forschungspaket I');
+  await page.keyboard.press('Enter');
+  await page.getByRole('tab', { name: 'Übersicht' }).click();
+  const tile = page.locator('div.rounded-lg', { has: page.getByText('Strombedarf', { exact: true }) });
+  const factory = (await tile.locator('.text-2xl').textContent())!.trim();
+
+  await page.getByRole('tab', { name: 'Strom' }).click();
+  await expect(page.getByLabel('Bedarf der aktiven Fabrik übernehmen')).toBeChecked();
+  await expect(page.getByTestId('power-demand')).toHaveText(factory);
+  await expect(page.getByTestId('power-breakdown')).toContainText(`Bedarf ${factory} + Eigenverbrauch`);
+
+  // Unticked, the manual input is back.
+  await page.getByLabel('Bedarf der aktiven Fabrik übernehmen').uncheck();
+  await expect(page.getByLabel('Leistung')).toBeVisible();
+});

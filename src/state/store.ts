@@ -28,6 +28,8 @@ export interface PowerCalc {
   source?: string;
   /** Recipe id of the chosen fuel or steam supply. Undefined = cheapest. */
   supply?: string;
+  /** Take the demand from the active factory instead of `value`. Default on. */
+  auto?: boolean;
 }
 
 export const POWER_UNIT_KW: Record<PowerUnit, number> = { kW: 1, MW: 1e3, GW: 1e6 };
@@ -106,6 +108,7 @@ const savedPowerCalc = (persisted: unknown): PowerCalc | undefined => {
     unit: p.unit,
     ...(typeof p.source === 'string' && { source: p.source }),
     ...(typeof p.supply === 'string' && { supply: p.supply }),
+    ...(typeof p.auto === 'boolean' && { auto: p.auto }),
   };
 };
 

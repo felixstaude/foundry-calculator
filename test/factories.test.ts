@@ -210,3 +210,16 @@ describe('store', () => {
     expect(s().plan).toEqual(withTarget('x'));
   });
 });
+
+describe('factory tab titles', async () => {
+  const { factoryTitle } = await import('../src/state/factories');
+  const { emptyPlan } = await import('../src/core/plan');
+  const plan = (...ids: string[]) => ({ ...emptyPlan(), targets: ids.map((itemId) => ({ itemId, rate: 60 })) });
+  const name = (id: string) => id.toUpperCase();
+  it('shows the outputs for default names and keeps chosen names', () => {
+    expect(factoryTitle({ name: 'Fabrik 2', plan: plan() }, name)).toBe('Fabrik 2');
+    expect(factoryTitle({ name: 'Fabrik 2', plan: plan('a', 'b') }, name)).toBe('A + B');
+    expect(factoryTitle({ name: 'Factory 1', plan: plan('a', 'b', 'c', 'd', 'e') }, name)).toBe('A + B + C +2');
+    expect(factoryTitle({ name: 'Science', plan: plan('a') }, name)).toBe('Science');
+  });
+});

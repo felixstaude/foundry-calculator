@@ -2,6 +2,7 @@ import { useT } from '../i18n';
 import { useGameData, useSolve } from '../state/game';
 import { GameDataContext } from './context';
 import { MainArea } from './MainArea';
+import { FactoryBar } from './panels/FactoryBar';
 import { Header } from './panels/Header';
 import { Sidebar } from './panels/Sidebar';
 
@@ -26,6 +27,7 @@ export function App() {
       )}
       {data && (
         <GameDataContext.Provider value={data}>
+          <FactoryBar />
           <div className="flex flex-1 flex-col md:flex-row md:overflow-hidden">
             <Sidebar />
             <MainArea solve={solve} />

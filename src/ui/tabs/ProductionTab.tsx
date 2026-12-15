@@ -3,6 +3,7 @@ import { isHandMachine, machinesForRecipe, runPowerKW, wholeMachines } from '../
 import type { RecipeRun, SolveResult } from '../../core/solver';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
+import { AssemblyLineCard } from '../components/AssemblyLineCard';
 import { FlowList } from '../components/FlowList';
 import { ItemIcon } from '../components/ItemIcon';
 import { ItemLink } from '../components/ItemLink';
@@ -22,6 +23,7 @@ export function ProductionTab({ result }: { result: SolveResult }) {
   return (
     <div className="space-y-4">
       <PlanStats result={result} />
+      <AssemblyLines result={result} />
       <MiningCard result={result} />
       <Card>
       <div className="overflow-x-auto">
@@ -46,6 +48,16 @@ export function ProductionTab({ result }: { result: SolveResult }) {
       </Card>
     </div>
   );
+}
+
+/** One card per robot that runs on an assembly line: lines, producer order, feed, power, parts mode. */
+function AssemblyLines({ result }: { result: SolveResult }) {
+  const lines = useData().assemblyLines;
+  if (!lines) return null;
+  return result.runs.map((run) => {
+    const line = lines.get(run.recipeId);
+    return line ? <AssemblyLineCard key={run.recipeId} run={run} line={line} /> : null;
+  });
 }
 
 /** Miners per raw item, so the mining side of the plan is visible next to the machines. */

@@ -4,6 +4,7 @@ import {
   createFactory,
   exportFactories,
   importFactories,
+  kindOf,
   mergeParts,
   partFactory,
   splitParts,
@@ -134,6 +135,27 @@ describe('store', () => {
     vi.setSystemTime(now);
   };
 
+  it('switches modes: each mode has its own factories and returns to the last one', () => {
+    s().addTarget('plate');
+    const craft = s().activeId;
+    s().setMode('assembly');
+    const al = s().activeId;
+    expect(al).not.toBe(craft);
+    expect(kindOf(s().factories.find((f) => f.id === al))).toBe('assembly');
+    expect(s().plan.targets).toEqual([]);
+    s().newFactory();
+    const al2 = s().activeId;
+    expect(kindOf(s().factories.find((f) => f.id === al2))).toBe('assembly');
+    s().setMode('crafting');
+    expect(s().activeId).toBe(craft);
+    expect(s().plan.targets[0].itemId).toBe('plate');
+    s().setMode('assembly');
+    expect(s().activeId).toBe(al2);
+    // Deleting stays in the mode while it has factories left.
+    s().deleteFactory(al2);
+    expect(s().activeId).toBe(al);
+  });
+
   it('creates, switches, renames, duplicates and deletes factories', () => {
     s().addTarget('a');
     const first = s().activeId;
@@ -255,5 +277,30 @@ describe('assembly line parts as separate factories', () => {
     const merged = mergeParts(split, main.id, ['arm', 'head']);
     expect(merged.map((f) => f.name)).toEqual(['Robots', 'Plates']);
     expect(merged[0].plan.inputs).toEqual([]);
+  });
+});
+
+describe('crafting and assembly line mode', () => {
+  it('keeps the mode through persistence, export and import', () => {
+    const al = createFactory('Robots', emptyPlan(), 'assembly');
+    const craft = createFactory('Plates');
+    expect(kindOf(al)).toBe('assembly');
+    expect(kindOf(craft)).toBe('crafting');
+    const restored = sanitizePersisted({ factories: [al, craft], activeId: al.id }, () => 'Fabrik 1');
+    expect(restored.factories.map(kindOf)).toEqual(['assembly', 'crafting']);
+    const imported = importFactories(exportFactories([al, craft]), []);
+    expect(imported.ok && imported.factories.map(kindOf)).toEqual(['assembly', 'crafting']);
+  });
+
+  it('creates part factories in the active mode and leaves the other mode alone', () => {
+    const al = createFactory('Robots', { ...emptyPlan(), targets: [{ itemId: 'robot', rate: 1, unit: 'machines' }] }, 'assembly');
+    // A crafting factory that happens to make arms is not a part factory of the robot.
+    const craftArms = createFactory('Arms', { ...emptyPlan(), targets: [{ itemId: 'arm', rate: 5 }] });
+    const split = splitParts([al, craftArms], al.id, [{ itemId: 'arm', perMin: 20, name: 'Arm' }]);
+    expect(split).toHaveLength(3);
+    expect(kindOf(split[2])).toBe('assembly');
+    expect(craftArms.plan.targets[0].rate).toBe(5);
+    const merged = mergeParts(split, al.id, ['arm']);
+    expect(merged.map((f) => f.name)).toEqual(['Robots', 'Arms']);
   });
 });

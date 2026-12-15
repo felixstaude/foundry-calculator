@@ -1,7 +1,7 @@
 import { wholeMachines } from '../../core/machines';
 import type { AssemblyLine } from '../../core/model';
 import type { RecipeRun } from '../../core/solver';
-import { partFactory, type PartDemand } from '../../state/factories';
+import { kindOf, ofKind, partFactory, type PartDemand } from '../../state/factories';
 import { fill, useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { itemOf, useData } from '../context';
@@ -37,7 +37,7 @@ export function AssemblyLineCard({ run, line }: { run: RecipeRun; line: Assembly
   const perLine = lines > 0 ? run.craftsPerMin / lines : 0;
   const parts = partDemands(run, (id) => itemOf(data, id).isFluid, (id) => itemOf(data, id).name);
   const split = parts.length > 0 && parts.every((p) => inputs.includes(p.itemId));
-  const others = factories.filter((x) => x.id !== activeId);
+  const others = ofKind(factories, kindOf(factories.find((x) => x.id === activeId))).filter((x) => x.id !== activeId);
   const outdated =
     split &&
     parts.some((p) => {
@@ -64,7 +64,7 @@ export function AssemblyLineCard({ run, line }: { run: RecipeRun; line: Assembly
         <span className="flex flex-wrap items-center gap-2">
           <ItemIcon item={robot} size="md" />
           {fill(t.alTitle, { type: line.typeName, robot: robot.name })}
-          <span className="text-zinc-400">· {fill(t.alLines, { count: f.num(lines) })}</span>
+          <span className="text-zinc-400">· {lines === 1 ? t.alLine : fill(t.alLines, { count: f.num(lines) })}</span>
           <span className="text-xs font-normal text-zinc-500">({formatUtilization(run.machines, lines, f.lang)})</span>
         </span>
       }

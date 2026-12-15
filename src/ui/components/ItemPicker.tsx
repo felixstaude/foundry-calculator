@@ -8,11 +8,11 @@ import { ItemIcon } from './ItemIcon';
 const MAX_RESULTS = 50;
 
 /** Case-insensitive search over name and id; name prefix matches first. */
-export function searchItems(items: Iterable<Item>, query: string, exclude: ReadonlySet<string>): Item[] {
+export function searchItems(items: Iterable<Item>, query: string, exclude: ReadonlySet<string>, only?: ReadonlySet<string>): Item[] {
   const q = query.trim().toLowerCase();
   const scored: { item: Item; score: number }[] = [];
   for (const item of items) {
-    if (exclude.has(item.id) || item.id === POWER_ITEM) continue;
+    if (exclude.has(item.id) || item.id === POWER_ITEM || (only && !only.has(item.id))) continue;
     const name = item.name.toLowerCase();
     let score: number;
     if (!q) score = 2;
@@ -30,10 +30,12 @@ interface Props {
   placeholder: string;
   onPick(itemId: string): void;
   exclude?: readonly string[];
+  /** Offer only these items. */
+  only?: ReadonlySet<string>;
 }
 
 /** Searchable item combobox (ARIA 1.2 pattern). Enter picks, Escape closes. */
-export function ItemPicker({ placeholder, onPick, exclude = [] }: Props) {
+export function ItemPicker({ placeholder, onPick, exclude = [], only }: Props) {
   const t = useT();
   const data = useData();
   const listId = useId();
@@ -43,8 +45,8 @@ export function ItemPicker({ placeholder, onPick, exclude = [] }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
 
   const matches = useMemo(
-    () => (open ? searchItems(data.items.values(), query, new Set(exclude)) : []),
-    [data, query, exclude, open],
+    () => (open ? searchItems(data.items.values(), query, new Set(exclude), only) : []),
+    [data, query, exclude, open, only],
   );
   const shown = matches.slice(0, MAX_RESULTS);
 

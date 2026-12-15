@@ -6,6 +6,8 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import {
   createFactory,
+  kindOf,
+  ofKind,
   mergeParts as mergePartFactories,
   migratePersisted,
   neighbourAfterDelete,
@@ -15,12 +17,13 @@ import {
   splitParts as splitPartFactories,
   uniqueName,
   type Factory,
+  type FactoryKind,
   type PartDemand,
 } from './factories';
 import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
 import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research' | 'assembly';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research';
 export type PowerUnit = 'kW' | 'MW' | 'GW';
 
 /** Input of the separate power calculator: how much power, from which plant type, running on what. */
@@ -79,13 +82,16 @@ export interface AppState {
   reset(): void;
 
   newFactory(): void;
+  /** Switches between crafting and assembly line mode: to that mode's last factory, or a new one. */
+  setMode(kind: FactoryKind): void;
   switchFactory(id: string): void;
   renameFactory(id: string, name: string): void;
   duplicateFactory(id: string): void;
   deleteFactory(id: string): void;
   /** Appends factories (e.g. from an import) and switches to the first of them. */
   addFactories(factories: Factory[]): void;
-  nameSharedFactory(name: string | undefined): void;
+  /** Names the factory opened from a link; `kind` moves it to the assembly line mode when it builds robots. */
+  nameSharedFactory(name: string | undefined, kind?: FactoryKind): void;
   /** Assembly line: make each robot part in its own factory, or in this one again. */
   splitParts(parts: PartDemand[]): void;
   mergeParts(itemIds: string[]): void;
@@ -117,6 +123,9 @@ const savedPowerCalc = (persisted: unknown): PowerCalc | undefined => {
     ...(typeof p.auto === 'boolean' && { auto: p.auto }),
   };
 };
+
+/** Last active factory per mode, so switching back returns to it. Not persisted. */
+const lastActive: Partial<Record<FactoryKind, string>> = {};
 
 const toggle = (list: string[], v: string) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -177,8 +186,19 @@ export const useStore = create<AppState>()(
 
       newFactory: () =>
         set((s) => {
-          const f = createFactory(nextFactoryName(s.factories, msgs(s.lang).factory));
+          const kind = kindOf(s.factories.find((f) => f.id === s.activeId));
+          const f = createFactory(nextFactoryName(s.factories, msgs(s.lang).factory), emptyPlan(), kind);
           return { factories: [...syncedFactories(s), f], activeId: f.id, plan: f.plan };
+        }),
+      setMode: (kind) =>
+        set((s) => {
+          if (kindOf(s.factories.find((f) => f.id === s.activeId)) === kind) return s;
+          const factories = syncedFactories(s);
+          const remembered = factories.find((f) => f.id === lastActive[kind]);
+          const target = remembered && kindOf(remembered) === kind ? remembered : ofKind(factories, kind)[0];
+          if (target) return { factories, activeId: target.id, plan: target.plan };
+          const f = createFactory(nextFactoryName(factories, msgs(s.lang).factory), emptyPlan(), kind);
+          return { factories: [...factories, f], activeId: f.id, plan: f.plan };
         }),
       switchFactory: (id) =>
         set((s) => {
@@ -196,7 +216,7 @@ export const useStore = create<AppState>()(
           const i = factories.findIndex((f) => f.id === id);
           if (i < 0) return s;
           const name = uniqueName(factories, `${factories[i].name} ${msgs(s.lang).copySuffix}`);
-          const copy = createFactory(name, structuredClone(factories[i].plan));
+          const copy = createFactory(name, structuredClone(factories[i].plan), kindOf(factories[i]));
           return { factories: factories.toSpliced(i + 1, 0, copy), activeId: copy.id, plan: copy.plan };
         }),
       deleteFactory: (id) =>
@@ -206,7 +226,9 @@ export const useStore = create<AppState>()(
           let factories = syncedFactories(s).filter((f) => f.id !== id);
           if (factories.length === 0) factories = [createFactory(firstFactoryName(s.lang))];
           if (id !== s.activeId) return { factories, history };
-          const activeId = neighbourAfterDelete(s.factories, id) ?? factories[0].id;
+          // Stay in the same mode while it has factories left.
+          const kind = kindOf(s.factories.find((f) => f.id === id));
+          const activeId = neighbourAfterDelete(ofKind(s.factories, kind), id) ?? factories[0].id;
           const active = factories.find((f) => f.id === activeId) ?? factories[0];
           return { factories, history, activeId: active.id, plan: active.plan };
         }),
@@ -226,12 +248,14 @@ export const useStore = create<AppState>()(
           const factories = mergePartFactories(syncedFactories(s), s.activeId, itemIds);
           return { factories, plan: factories.find((f) => f.id === s.activeId)!.plan };
         }),
-      nameSharedFactory: (name) =>
+      nameSharedFactory: (name, kind) =>
         set((s) => {
           if (!s.sharedFactoryId) return s;
           const id = s.sharedFactoryId;
           const others = s.factories.filter((f) => f.id !== id);
-          const factories = name ? s.factories.map((f) => (f.id === id ? { ...f, name: uniqueName(others, name) } : f)) : s.factories;
+          const factories = s.factories.map((f) =>
+            f.id === id ? { ...f, ...(name && { name: uniqueName(others, name) }), ...(kind === 'assembly' && { kind }) } : f,
+          );
           return { factories, sharedFactoryId: undefined };
         }),
       undo: () =>
@@ -297,3 +321,12 @@ useStore.subscribe((s, prev) => {
   const h = recordEdit(s.history[s.activeId] ?? emptyHistory(), prev.plan, Date.now());
   useStore.setState({ history: { ...s.history, [s.activeId]: h } });
 });
+
+// Remember the active factory of each mode for setMode.
+useStore.subscribe((s, prev) => {
+  if (s.activeId === prev.activeId && s.factories === prev.factories) return;
+  lastActive[kindOf(s.factories.find((f) => f.id === s.activeId))] = s.activeId;
+});
+
+/** Mode of the active factory. */
+export const useMode = () => useStore((s) => kindOf(s.factories.find((f) => f.id === s.activeId)));

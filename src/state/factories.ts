@@ -2,16 +2,29 @@ import { z } from 'zod';
 import { emptyPlan, type Plan } from '../core/plan';
 import { planSchema } from './share';
 
+/** Calculator mode: normal crafting, or assembly lines (robots). Each mode has its own factory tabs. */
+export type FactoryKind = 'crafting' | 'assembly';
+
 /** One saved plan with a name. */
 export interface Factory {
   id: string;
   name: string;
   plan: Plan;
+  /** Missing = crafting. */
+  kind?: 'assembly';
 }
+
+export const kindOf = (f: Pick<Factory, 'kind'> | undefined): FactoryKind => (f?.kind === 'assembly' ? 'assembly' : 'crafting');
+export const ofKind = (factories: readonly Factory[], kind: FactoryKind) => factories.filter((f) => kindOf(f) === kind);
 
 export const newFactoryId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
-export const createFactory = (name: string, plan: Plan = emptyPlan()): Factory => ({ id: newFactoryId(), name, plan });
+export const createFactory = (name: string, plan: Plan = emptyPlan(), kind: FactoryKind = 'crafting'): Factory => ({
+  id: newFactoryId(),
+  name,
+  plan,
+  ...(kind === 'assembly' && { kind }),
+});
 
 /** First "<base> N" that is not taken, e.g. "Fabrik 3". */
 export function nextFactoryName(factories: readonly Factory[], base: string): string {
@@ -47,7 +60,8 @@ export function neighbourAfterDelete(factories: readonly Factory[], id: string):
 
 export const PERSIST_VERSION = 2;
 
-const persistedFactorySchema = z.object({ id: z.string(), name: z.string(), plan: planSchema });
+const kindSchema = z.literal('assembly').optional().catch(undefined);
+const persistedFactorySchema = z.object({ id: z.string(), name: z.string(), plan: planSchema, kind: kindSchema });
 
 /** What is written to localStorage (version 2). */
 export interface PersistedV2 {
@@ -83,7 +97,14 @@ export function sanitizePersisted(persisted: unknown, firstName: (lang?: string)
   const factories: Factory[] = [];
   for (const f of Array.isArray(old.factories) ? old.factories : []) {
     const r = persistedFactorySchema.safeParse(f);
-    if (r.success) factories.push({ id: r.data.id, name: r.data.name, plan: { ...emptyPlan(), ...(r.data.plan as Partial<Plan>) } });
+    if (r.success) {
+      factories.push({
+        id: r.data.id,
+        name: r.data.name,
+        plan: { ...emptyPlan(), ...(r.data.plan as Partial<Plan>) },
+        ...(r.data.kind && { kind: r.data.kind }),
+      });
+    }
   }
   if (factories.length === 0) factories.push(createFactory(firstName(lang)));
   const activeId = factories.some((f) => f.id === old.activeId) ? (old.activeId as string) : factories[0].id;
@@ -97,11 +118,11 @@ export const EXPORT_KIND = 'foundry-calculator/factories';
 const exportSchema = z.object({
   kind: z.literal(EXPORT_KIND),
   v: z.literal(1),
-  factories: z.array(z.object({ name: z.string().trim().min(1).max(200), plan: planSchema })).min(1),
+  factories: z.array(z.object({ name: z.string().trim().min(1).max(200), plan: planSchema, kind: kindSchema })).min(1),
 });
 
 export function exportFactories(factories: readonly Factory[]): string {
-  return JSON.stringify({ kind: EXPORT_KIND, v: 1, factories: factories.map(({ name, plan }) => ({ name, plan })) }, null, 2);
+  return JSON.stringify({ kind: EXPORT_KIND, v: 1, factories: factories.map(({ name, plan, kind }) => ({ name, plan, ...(kind && { kind }) })) }, null, 2);
 }
 
 /** Parses an export file. Returns new factories (fresh ids, names made unique against `existing`) or an error. */
@@ -119,7 +140,7 @@ export function importFactories(
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'invalid file' };
   const added: Factory[] = [];
   for (const f of r.data.factories) {
-    added.push(createFactory(uniqueName([...existing, ...added], f.name), { ...emptyPlan(), ...(f.plan as Partial<Plan>) }));
+    added.push(createFactory(uniqueName([...existing, ...added], f.name), { ...emptyPlan(), ...(f.plan as Partial<Plan>) }, kindOf(f)));
   }
   return { ok: true, factories: added };
 }
@@ -145,12 +166,13 @@ export const partFactory = (factories: readonly Factory[], itemId: string) =>
 export function splitParts(factories: readonly Factory[], activeId: string, parts: readonly PartDemand[]): Factory[] {
   let out = [...factories];
   for (const p of parts) {
-    const existing = partFactory(out.filter((f) => f.id !== activeId), p.itemId);
+    const kind = kindOf(factories.find((f) => f.id === activeId));
+    const existing = partFactory(ofKind(out, kind).filter((f) => f.id !== activeId), p.itemId);
     const target = { itemId: p.itemId, rate: p.perMin };
     if (existing) {
       out = out.map((f) => (f.id === existing.id ? { ...f, plan: { ...f.plan, targets: [target] } } : f));
     } else {
-      out.push(createFactory(uniqueName(out, p.name), { ...emptyPlan(), targets: [target] }));
+      out.push(createFactory(uniqueName(out, p.name), { ...emptyPlan(), targets: [target] }, kind));
     }
   }
   return out.map((f) =>
@@ -158,10 +180,11 @@ export function splitParts(factories: readonly Factory[], activeId: string, part
   );
 }
 
-/** Undoes splitParts: the active plan makes the parts again and the part factories are removed. */
+/** Undoes splitParts: the active plan makes the parts again and the part factories (same mode) are removed. */
 export function mergeParts(factories: readonly Factory[], activeId: string, itemIds: readonly string[]): Factory[] {
   const ids = new Set(itemIds);
+  const kind = kindOf(factories.find((f) => f.id === activeId));
   return factories
-    .filter((f) => f.id === activeId || !(f.plan.targets.length === 1 && ids.has(f.plan.targets[0].itemId)))
+    .filter((f) => f.id === activeId || kindOf(f) !== kind || !(f.plan.targets.length === 1 && ids.has(f.plan.targets[0].itemId)))
     .map((f) => (f.id === activeId ? { ...f, plan: { ...f.plan, inputs: f.plan.inputs.filter((i) => !ids.has(i)) } } : f));
 }

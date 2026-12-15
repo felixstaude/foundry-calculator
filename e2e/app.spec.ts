@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import lz from 'lz-string';
 import { expect, test } from '@playwright/test';
 import { germanUi, mockData } from './mockData';
 
@@ -66,7 +67,8 @@ test('a shared link restores the plan', async ({ page }) => {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.getByRole('button', { name: 'Link kopieren' }).click();
   const url = await page.evaluate(() => navigator.clipboard.readText());
-  expect(url).toContain('#p=');
+  expect(url).toContain('#s=');
+  expect(url.length).toBeLessThan(200);
 
   // Opens as a new factory named after the first target; the existing one stays.
   await page.getByRole('button', { name: 'Neue Fabrik' }).click();
@@ -77,7 +79,16 @@ test('a shared link restores the plan', async ({ page }) => {
   // Unnamed factories show their outputs; the empty one keeps its default name.
   await expect(tab).toHaveText(['Forschungspaket I', 'Fabrik 2', 'Forschungspaket I']);
   await expect(tab.last()).toHaveAttribute('aria-selected', 'true');
-  expect(page.url()).not.toContain('#p=');
+  expect(page.url()).not.toContain('#s=');
+});
+
+test('old long links (#p=) still open', async ({ page }) => {
+  // Encoded with the original long format: lz-string of {v:1, plan} with Forschungspaket I at 60/min.
+  const old = lz.compressToEncodedURIComponent(
+    JSON.stringify({ v: 1, plan: { targets: [{ itemId: '_base_science_pack_i', rate: 60 }] } }),
+  );
+  await page.goto(`./#p=${old}`);
+  await expect(page.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
 });
 
 // Test values only, not game data.

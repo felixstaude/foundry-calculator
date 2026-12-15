@@ -1,6 +1,6 @@
 import { compressToEncodedURIComponent } from 'lz-string';
 import { describe, expect, it } from 'vitest';
-import { decodeShared, encodeShared } from '../src/state/share';
+import { decodeShared, decodeShort, encodeShared, encodeShort, readHash } from '../src/state/share';
 import { plan } from './helpers';
 
 describe('share links', () => {
@@ -61,5 +61,47 @@ describe('share links', () => {
 
   it.each(['', 'garbage', '%%%', encodeShared({ plan: 5 } as never)])('rejects %j', (s) => {
     expect(decodeShared(s)).toBeUndefined();
+  });
+});
+
+describe('short share links', () => {
+  const full = {
+    version: 'v0.6.0.29665',
+    plan: plan({
+      targets: [
+        { itemId: '_base_science_pack_ii', rate: 30 },
+        { itemId: '_base_assembler_i', rate: 2, unit: 'machines' as const },
+      ],
+      inputs: ['_base_water'],
+      disabledRecipes: ['_base_xf_plates_t1'],
+      enabledAlternatives: ['_base_cement_slag'],
+      tagMachine: { _base_assembler: '_base_assembler_ii' },
+      recipeMachine: { _base_xf_plates_t1: '_base_smelter_ii' },
+      allowHandCrafting: true,
+      belt: '_base_conveyor_ii',
+      pipe: '_base_pipe',
+      minerByItem: { _base_ore_te: '_base_miner_ii' },
+      research: { mining: 1, pumpjack: 3 },
+      limits: { _base_ore_te: 500 },
+      mode: 'maximize' as const,
+      roundMachines: true,
+      coreMining: true,
+    }),
+  };
+
+  it('roundtrips every plan field', () => {
+    expect(decodeShort(encodeShort(full))).toEqual(full);
+  });
+
+  it('roundtrips a minimal plan and is much shorter than the old format', () => {
+    const state = { version: 'v0.6.0.29665', plan: plan({ targets: [{ itemId: '_base_science_pack_i', rate: 60 }] }) };
+    expect(decodeShort(encodeShort(state))).toEqual(state);
+    expect(encodeShort(full).length).toBeLessThan(encodeShared(full).length * 0.7);
+  });
+
+  it('reads both link formats from the hash', () => {
+    expect(readHash(`#s=${encodeShort(full)}`)).toEqual(full);
+    expect(readHash(`#p=${encodeShared(full)}`)).toEqual(full);
+    expect(readHash('#s=garbage')).toBeUndefined();
   });
 });

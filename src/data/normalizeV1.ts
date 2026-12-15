@@ -141,6 +141,17 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
     (s, id, fb) => name(s as Section, id, fb),
     fuels,
   );
+  // Plants and converters share their building id with the building's own crafting recipe (solar panel, turbine,
+  // reactor …). Same id would replace the crafting recipe and mix up settings stored per recipe id, so rename them.
+  const craftingIds = new Set(recipes.map((r) => r.id));
+  const renamed = new Map<string, string>();
+  for (const r of extra.recipes) {
+    if (!craftingIds.has(r.id)) continue;
+    renamed.set(r.id, `${r.id}:run`);
+    r.id = `${r.id}:run`;
+  }
+  for (const g of extra.generators) g.recipeIds = g.recipeIds.map((id) => renamed.get(id) ?? id);
+  for (const g of extra.generators) for (const x of g.supplies) x.recipeId = renamed.get(x.recipeId) ?? x.recipeId;
   recipes.push(...extra.recipes);
   machines.push(...extra.machines);
   for (const f of extra.fluids) fluids.add(f);

@@ -5,6 +5,8 @@ import { normalizeV1 } from '../src/data/normalizeV1';
 import { v1FixtureFiles } from './loadFixture';
 import { solve } from './helpers';
 import { solarNight } from '../src/core/solar';
+import { powerPlan } from '../src/core/power';
+import { emptyPlan } from '../src/core/plan';
 
 const logistics = JSON.parse(readFileSync(new URL('./fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
 const data = normalizeV1({ ...v1FixtureFiles(), logistics }, 'de');
@@ -20,7 +22,7 @@ describe('power plants from logistics.json', () => {
 
   it('steam turbines: 36 MW = 10 turbines and 10 boilers, with fuel and water', async () => {
     const r = await solve(data, { targets: target(36000), powerSource: '_base_turbine_i', disabledRecipes: ['_base_geothermal_generator_internal'] });
-    const turbine = r.runs.find((x) => x.recipeId === '_base_turbine_i')!;
+    const turbine = r.runs.find((x) => x.recipeId === '_base_turbine_i:run')!;
     expect(turbine.machines).toBeCloseTo(10);
     const boilers = r.runs.filter((x) => x.recipeId.startsWith('_base_boiler_i:'));
     expect(boilers.reduce((s, x) => s + x.machines, 0)).toBeCloseTo(10);
@@ -40,7 +42,7 @@ describe('power plants from logistics.json', () => {
 
   it('only the chosen plant type runs', async () => {
     const r = await solve(data, { targets: target(1300), powerSource: '_base_solar_panel_ii' });
-    expect(r.runs.map((x) => x.recipeId)).toEqual(['_base_solar_panel_ii']);
+    expect(r.runs.map((x) => x.recipeId)).toEqual(['_base_solar_panel_ii:run']);
     expect(r.runs[0].machines).toBeCloseTo(2);
   });
 
@@ -87,7 +89,7 @@ describe('Update 5 logistics: Xeno reactor chain and core mining', () => {
 
   it('360 MW from HP turbines: 10 turbines, 1 steam generator, 1 reactor, 2 cooling towers', async () => {
     const r = await solve(d, { targets: target(360000), powerSource: '_base_npp_steam_turbine_base' });
-    const count = (id: string) => r.runs.find((x) => x.recipeId === id)?.machines;
+    const count = (id: string) => r.runs.find((x) => x.recipeId === id || x.recipeId === `${id}:run`)?.machines;
     expect(count('_base_npp_steam_turbine_base')).toBeCloseTo(10);
     expect(count('_base_npp_steam_generator_base')).toBeCloseTo(1);
     expect(count('_base_npp_reactor_base')).toBeCloseTo(1);
@@ -129,6 +131,20 @@ describe('unconfirmed miners and whole machines', async () => {
     expect(wholeMachines(1.01)).toBe(2);
     expect(wholeMachines(0.00001)).toBe(1);
     expect(wholeMachines(0)).toBe(0);
+  });
+});
+
+describe('plants keep apart from their own crafting recipes', () => {
+  it('the building is still craftable; the plant recipe gets its own id', () => {
+    expect(data.recipes.get('_base_solar_panel_i')!.outputs.map((o) => o.itemId)).toEqual(['_base_solar_panel_i']);
+    expect(data.generators!.find((g) => g.id === '_base_solar_panel_i')!.recipeIds).toEqual(['_base_solar_panel_i:run']);
+  });
+
+  it('a factory that disabled the crafting recipe or picked its machine still gets solar power', async () => {
+    const base = { ...emptyPlan(), disabledRecipes: ['_base_solar_panel_i', '_base_solar_panel_i:run'], recipeMachine: { _base_solar_panel_i: 'x' } };
+    const r = await solve(data, powerPlan(data, base, { kW: 3000, source: '_base_solar_panel_i' })!);
+    expect(r.runs.map((x) => [x.recipeId, x.machines])).toEqual([['_base_solar_panel_i:run', 10]]);
+    expect(r.items.filter((i) => i.imported > 1e-9)).toEqual([]);
   });
 });
 

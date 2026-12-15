@@ -263,7 +263,9 @@ test('power calculator: plants, fuel and supply chain for a power output', async
   await page.getByLabel('Einheit').selectOption('MW');
   await page.getByLabel('Brennstoff / Dampfquelle').selectOption('_base_boiler_i:_base_coked_ignium');
 
-  await expect(page.getByRole('listitem').filter({ hasText: /^Dampfturbine\s*10$/ })).toBeVisible();
+  // 36 MW are 10 turbines; the chain's own use (water pumps …) needs a bit more.
+  await expect(page.getByTestId('power-breakdown')).toContainText('Bedarf 36 MW + Eigenverbrauch');
+  await expect(page.getByRole('listitem').filter({ hasText: /^Dampfturbine\s*10,7 \(11\)$/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Kessel: Verkoktes Ignium/ }).first()).toBeVisible();
   // Reloading keeps the inputs.
   await page.reload();

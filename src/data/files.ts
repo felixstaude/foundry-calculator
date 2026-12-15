@@ -25,6 +25,8 @@ export interface V1Files {
   /** Localization files by language; a missing language falls back to English names. */
   loc: Record<string, unknown>;
   logistics?: unknown;
+  /** Optional assembly_line.json. */
+  assemblyLine?: unknown;
 }
 
 export type RawGameFiles = LegacyFiles | V1Files;

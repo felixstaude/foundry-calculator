@@ -24,6 +24,7 @@ export function v1FixtureFiles(): V1Files {
     elements: v('elements.json'),
     research: v('research.json'),
     loc: { de: v('localization/de.json'), en: v('localization/en.json') },
+    assemblyLine: v('assembly_line.json'),
   });
 }
 

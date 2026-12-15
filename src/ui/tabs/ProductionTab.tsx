@@ -149,7 +149,7 @@ const RunRow = memo(function RunRow({ run }: { run: RecipeRun }) {
       </td>
       {data.power && (
         <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-zinc-300">
-          {f.power(runPowerKW(data, run.machineId, run.machines, roundMachines))}
+          {f.power(runPowerKW(data, run, roundMachines))}
         </td>
       )}
       <td className="px-3 py-2">

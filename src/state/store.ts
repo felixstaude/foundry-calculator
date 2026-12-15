@@ -6,18 +6,21 @@ import { de } from '../i18n/de';
 import { en } from '../i18n/en';
 import {
   createFactory,
+  mergeParts as mergePartFactories,
   migratePersisted,
   neighbourAfterDelete,
   nextFactoryName,
   PERSIST_VERSION,
   sanitizePersisted,
+  splitParts as splitPartFactories,
   uniqueName,
   type Factory,
+  type PartDemand,
 } from './factories';
 import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
 import { clearHash, readHash } from './share';
 
-export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research';
+export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research' | 'assembly';
 export type PowerUnit = 'kW' | 'MW' | 'GW';
 
 /** Input of the separate power calculator: how much power, from which plant type, running on what. */
@@ -83,6 +86,9 @@ export interface AppState {
   /** Appends factories (e.g. from an import) and switches to the first of them. */
   addFactories(factories: Factory[]): void;
   nameSharedFactory(name: string | undefined): void;
+  /** Assembly line: make each robot part in its own factory, or in this one again. */
+  splitParts(parts: PartDemand[]): void;
+  mergeParts(itemIds: string[]): void;
   undo(): void;
   redo(): void;
 }
@@ -210,6 +216,16 @@ export const useStore = create<AppState>()(
             ? s
             : { factories: [...syncedFactories(s), ...added], activeId: added[0].id, plan: added[0].plan },
         ),
+      splitParts: (parts) =>
+        set((s) => {
+          const factories = splitPartFactories(syncedFactories(s), s.activeId, parts);
+          return { factories, plan: factories.find((f) => f.id === s.activeId)!.plan };
+        }),
+      mergeParts: (itemIds) =>
+        set((s) => {
+          const factories = mergePartFactories(syncedFactories(s), s.activeId, itemIds);
+          return { factories, plan: factories.find((f) => f.id === s.activeId)!.plan };
+        }),
       nameSharedFactory: (name) =>
         set((s) => {
           if (!s.sharedFactoryId) return s;

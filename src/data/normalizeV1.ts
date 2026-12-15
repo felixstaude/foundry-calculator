@@ -2,6 +2,7 @@ import { logisticsProduction, type Fuel } from './logisticsRecipes';
 import { logisticsFileSchema } from './schema';
 import { HAND_TAG, POWER_ITEM, type GameData, type Logistics, type Machine, type Recipe } from '../core/model';
 import type { V1Files } from './files';
+import { assemblyLineProduction } from './assemblyLine';
 import { assembleGameData, normalizeLogistics, prettifyId, toRecipe, toRecipeIO } from './normalize';
 import {
   v1ElementsSchema,
@@ -15,7 +16,17 @@ import {
   type V1Recipes,
 } from './schemaV1';
 
-type Section = 'items' | 'elements' | 'recipes' | 'machines' | 'craftingTags' | 'research' | 'explorationUnlocks';
+type Section =
+  | 'items'
+  | 'elements'
+  | 'recipes'
+  | 'machines'
+  | 'craftingTags'
+  | 'research'
+  | 'explorationUnlocks'
+  | 'assemblyLineObjects'
+  | 'assemblyLineActions'
+  | 'assemblyLineTypes';
 type Lookup = (section: Section, id: string, fallback?: string | null) => string;
 
 /** Name in the UI language, else the English localization, else the export's own name, else the prettified id. */
@@ -136,6 +147,16 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
   for (const [tag, tagName] of extra.tagNames) if (!tagNames.has(tag)) tagNames.set(tag, tagName);
   for (const [id, kw] of extra.power) power.set(id, kw);
 
+  // Robots from the assembly line, one recipe per robot at the rate of one line.
+  const stackSizes = new Map(itemList.map((i) => [i.identifier, i.stackSize ?? undefined]));
+  const al = assemblyLineProduction(files.assemblyLine, lang, (s, id, fb) => name(s as Section, id, fb), (id) => stackSizes.get(id));
+  recipes.push(...al.recipes);
+  machines.push(...al.machines);
+  for (const f of al.fluids) fluids.add(f);
+  for (const [tag, tagName] of al.tagNames) if (!tagNames.has(tag)) tagNames.set(tag, tagName);
+  for (const [id, kw] of al.power) power.set(id, kw);
+  for (const [id, research] of al.unlockedBy) unlockedBy.set(id, [research]);
+
   // Turbines run on whatever makes their steam: boilers (one recipe per fuel) or geothermal vents.
   for (const g of extra.generators) {
     if (!g.inputItem) continue;
@@ -162,7 +183,15 @@ export function normalizeV1(files: V1Files, lang: string): GameData {
         : fluids.has(id)
           ? name('elements', id, elements.get(id))
           : name('items', id, items.get(id)),
-    extras: { logistics, power, unlockedBy, researchNames, research: projects, ...(extra.generators.length && { generators: extra.generators }) },
+    extras: {
+      logistics,
+      power,
+      unlockedBy,
+      researchNames,
+      research: projects,
+      ...(extra.generators.length && { generators: extra.generators }),
+      ...(al.lines.size && { assemblyLines: al.lines }),
+    },
   });
 }
 

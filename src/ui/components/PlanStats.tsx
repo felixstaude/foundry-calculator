@@ -15,7 +15,7 @@ export function usePlanTotals(result: SolveResult | undefined, exact = false) {
   const buildings = result.runs.reduce((s, r) => s + wholeMachines(r.machines), 0);
   const miners = mining.reduce((s, m) => s + wholeMachines(m.mined.count), 0);
   // Same counting as the tables: exact machines, or whole ones when rounding is on.
-  const machinePower = result.runs.reduce((s, r) => s + runPowerKW(data, r.machineId, r.machines, roundMachines), 0);
+  const machinePower = result.runs.reduce((s, r) => s + runPowerKW(data, r, roundMachines), 0);
   const minerPower = mining.reduce(
     (s, m) => s + (data.logistics?.power[m.mined.miner.id] ?? 0) * (roundMachines ? wholeMachines(m.mined.count) : m.mined.count),
     0,

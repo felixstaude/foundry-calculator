@@ -4,6 +4,9 @@ import {
   createFactory,
   exportFactories,
   importFactories,
+  mergeParts,
+  partFactory,
+  splitParts,
   migratePersisted,
   neighbourAfterDelete,
   nextFactoryName,
@@ -221,5 +224,36 @@ describe('factory tab titles', async () => {
     expect(factoryTitle({ name: 'Fabrik 2', plan: plan('a', 'b') }, name)).toBe('A + B');
     expect(factoryTitle({ name: 'Factory 1', plan: plan('a', 'b', 'c', 'd', 'e') }, name)).toBe('A + B + C +2');
     expect(factoryTitle({ name: 'Science', plan: plan('a') }, name)).toBe('Science');
+  });
+});
+
+describe('assembly line parts as separate factories', () => {
+  const parts = [
+    { itemId: 'arm', perMin: 20, name: 'Arm' },
+    { itemId: 'head', perMin: 10, name: 'Head' },
+  ];
+  const main = createFactory('Robots', { ...emptyPlan(), targets: [{ itemId: 'robot', rate: 10 }] });
+
+  it('creates one factory per part and takes the parts as inputs', () => {
+    const out = splitParts([main], main.id, parts);
+    expect(out.map((f) => f.name)).toEqual(['Robots', 'Arm', 'Head']);
+    expect(out[0].plan.inputs).toEqual(['arm', 'head']);
+    expect(out[1].plan.targets).toEqual([{ itemId: 'arm', rate: 20 }]);
+  });
+
+  it('updates the rates instead of adding factories when run again', () => {
+    const once = splitParts([main], main.id, parts);
+    const twice = splitParts(once, main.id, [{ ...parts[0], perMin: 40 }, parts[1]]);
+    expect(twice).toHaveLength(3);
+    expect(partFactory(twice, 'arm')?.plan.targets[0].rate).toBe(40);
+    expect(twice[0].plan.inputs).toEqual(['arm', 'head']);
+  });
+
+  it('merges back: inputs removed, part factories deleted, others kept', () => {
+    const other = createFactory('Plates', { ...emptyPlan(), targets: [{ itemId: 'plate', rate: 5 }] });
+    const split = splitParts([main, other], main.id, parts);
+    const merged = mergeParts(split, main.id, ['arm', 'head']);
+    expect(merged.map((f) => f.name)).toEqual(['Robots', 'Plates']);
+    expect(merged[0].plan.inputs).toEqual([]);
   });
 });

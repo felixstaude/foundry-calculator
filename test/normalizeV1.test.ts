@@ -34,14 +34,22 @@ describe('normalizeV1 names', () => {
 });
 
 describe('normalizeV1 content', () => {
+  // Assembly line robots (recipes "al:…", robots and paint) only exist in the v1 export.
+  const isAl = (id: string) => id.startsWith('al:');
+  const crafted = [...en.recipes.values()].filter((r) => !isAl(r.id));
+  const alOnly = new Set(
+    [...en.recipes.values()].filter((r) => isAl(r.id)).flatMap((r) => [...r.outputs, ...Object.values(r.machineInputs ?? {}).flat()].map((o) => o.itemId)),
+  );
+
   it('has the same items and recipes as the legacy export', () => {
-    expect([...en.items.keys()]).toEqual([...legacy.items.keys()]);
-    expect([...en.recipes.keys()].sort()).toEqual([...legacy.recipes.keys()].sort());
+    expect([...en.items.keys()].filter((id) => !alOnly.has(id) || legacy.items.has(id))).toEqual([...legacy.items.keys()]);
+    expect(crafted.map((r) => r.id).sort()).toEqual([...legacy.recipes.keys()].sort());
   });
 
   it('has the same recipe inputs and outputs, fluids included', () => {
     const sorted = (l: { itemId: string; amount: number }[]) => l.map((x) => [x.itemId, x.amount]).sort();
-    for (const [id, r] of en.recipes) {
+    for (const r of crafted) {
+      const id = r.id;
       const old = legacy.recipes.get(id)!;
       expect(sorted(r.inputs), id).toEqual(sorted(old.inputs));
       expect(sorted(r.outputs), id).toEqual(sorted(old.outputs));
@@ -110,8 +118,8 @@ describe('normalizeV1 extras', () => {
   it('has power per machine', () => {
     expect(en.power?.get('_base_assembler_iii')).toBe(250);
     expect(en.power?.get('_base_baseStation01')).toBe(0);
-    expect(runPowerKW(en, '_base_crusher_ii', 2.5)).toBe(500);
-    expect(runPowerKW(en, 'character', 4)).toBe(0);
+    expect(runPowerKW(en, { recipeId: 'x', machineId: '_base_crusher_ii', machines: 2.5, craftsPerMin: 1 })).toBe(500);
+    expect(runPowerKW(en, { recipeId: 'x', machineId: 'character', machines: 4, craftsPerMin: 1 })).toBe(0);
     expect(legacy.power).toBeUndefined();
   });
 

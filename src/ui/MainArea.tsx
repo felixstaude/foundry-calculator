@@ -9,6 +9,7 @@ import { ProductionTab } from './tabs/ProductionTab';
 import { PowerTab } from './tabs/PowerTab';
 import { RecipesTab } from './tabs/RecipesTab';
 import { ResearchTab } from './tabs/ResearchTab';
+import { AssemblyTab } from './tabs/AssemblyTab';
 import { CodexTab } from './codex/CodexTab';
 import { ItemDrawer } from './codex/ItemDrawer';
 import { ExportActions } from './export/ExportActions';
@@ -16,9 +17,10 @@ import { ExportActions } from './export/ExportActions';
 // React Flow is only needed on the graph tab, so it loads on demand.
 const GraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GraphView })));
 
-const TABS: { id: TabId; key: 'tabOverview' | 'tabProduction' | 'tabRecipes' | 'tabGraph' | 'tabCodex' | 'tabPower' | 'tabResearch' }[] = [
+const TABS: { id: TabId; key: 'tabOverview' | 'tabProduction' | 'tabRecipes' | 'tabGraph' | 'tabCodex' | 'tabPower' | 'tabResearch' | 'tabAssembly' }[] = [
   { id: 'overview', key: 'tabOverview' },
   { id: 'production', key: 'tabProduction' },
+  { id: 'assembly', key: 'tabAssembly' },
   { id: 'recipes', key: 'tabRecipes' },
   { id: 'graph', key: 'tabGraph' },
   { id: 'codex', key: 'tabCodex' },
@@ -39,6 +41,7 @@ export function MainArea({ solve }: { solve: SolveState }) {
   if (tab === 'recipes') body = <RecipesTab result={ready ? result : undefined} />;
   else if (tab === 'power') body = <PowerTab factory={ready && hasTargets ? result : undefined} />;
   else if (tab === 'research') body = <ResearchTab />;
+  else if (tab === 'assembly') body = <AssemblyTab result={ready && hasTargets ? result : undefined} pending={hasTargets && !ready && !solve.error} />;
   else if (tab === 'codex') body = <CodexTab result={ready && hasTargets ? result : undefined} />;
   else if (!hasTargets) body = <EmptyState />;
   else if (solve.error || result?.status === 'failed')

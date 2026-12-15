@@ -25,12 +25,14 @@ export function powerPlan(data: GameData, base: Plan, req: PowerRequest): Plan |
   const generator = findGenerator(data, req.source);
   if (!generator || !(req.kW > 0)) return undefined;
   const supplies = generator.supplies.map((s) => s.recipeId);
+  // The plant itself always runs, even if the factory disabled a recipe of the same name.
+  const own = new Set([...generator.recipeIds, ...supplies]);
   const chosen = req.supply && supplies.includes(req.supply) ? req.supply : undefined;
   const others = chosen ? supplies.filter((id) => id !== chosen) : [];
   return {
     ...emptyPlan(),
     inputs: base.inputs,
-    disabledRecipes: [...new Set([...base.disabledRecipes.filter((id) => !supplies.includes(id)), ...others])],
+    disabledRecipes: [...new Set([...base.disabledRecipes.filter((id) => !own.has(id)), ...others])],
     tagMachine: base.tagMachine,
     recipeMachine: base.recipeMachine,
     allowHandCrafting: base.allowHandCrafting,

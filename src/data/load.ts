@@ -49,10 +49,11 @@ async function loadLegacy(version: string): Promise<LegacyFiles> {
 async function loadV1(version: string): Promise<V1Files> {
   const dir = `v1/${version}`;
   const files = ['recipes', 'items', 'machines', 'crafting_tags', 'elements', 'research'].map((f) => getJson(`${dir}/${f}.json`));
-  const [[recipes, items, machines, tags, elements, research], loc, logistics] = await Promise.all([
+  const [[recipes, items, machines, tags, elements, research], loc, logistics, assemblyLine] = await Promise.all([
     Promise.all(files),
     Promise.all(V1_LANGUAGES.map((l) => getOptionalJson(`${dir}/localization/${l}.json`))),
     getOptionalJson(`${dir}/logistics.json`),
+    getOptionalJson(`${dir}/assembly_line.json`),
   ]);
   return {
     format: 'v1',
@@ -65,6 +66,7 @@ async function loadV1(version: string): Promise<V1Files> {
     research,
     loc: Object.fromEntries(V1_LANGUAGES.map((l, i) => [l, loc[i]])),
     logistics,
+    assemblyLine,
   };
 }
 

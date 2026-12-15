@@ -43,6 +43,16 @@ export const craftsPerMinute = (recipe: Recipe, machine: Machine) => (60000 / re
  */
 export const wholeMachines = (exact: number) => (exact > 0 ? Math.max(1, Math.ceil(exact - 1e-4)) : 0);
 
-/** kW of the machines a run needs (whole machines if asked); hand crafting and machines without power data use none. */
-export const runPowerKW = (data: GameData, machineId: string, machines: number, whole = false) =>
-  (data.power?.get(machineId) ?? 0) * (whole ? wholeMachines(machines) : machines);
+/**
+ * kW of the machines a run needs (whole machines if asked); hand crafting and machines without power data use none.
+ * Recipes with energy per craft (assembly line) use that energy at the real rate, whole lines or not.
+ */
+export function runPowerKW(
+  data: GameData,
+  run: { recipeId: string; machineId: string; machines: number; craftsPerMin: number },
+  whole = false,
+): number {
+  const energyKJ = data.recipes.get(run.recipeId)?.energyKJ;
+  if (energyKJ) return (energyKJ * run.craftsPerMin) / 60;
+  return (data.power?.get(run.machineId) ?? 0) * (whole ? wholeMachines(run.machines) : run.machines);
+}

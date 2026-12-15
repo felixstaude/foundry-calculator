@@ -33,6 +33,7 @@ export const v1RecipesSchema = z.object({
 export const v1ItemsSchema = z.object({
   items: z.array(
     named.extend({
+      stackSize: z.number().nullish(),
       fuel: z
         .object({ fuelValueKJ: z.number().positive(), residualItem: z.string().nullish(), residualCount: z.number().nullish() })
         .nullish()
@@ -77,3 +78,66 @@ export const v1LocalizationSchema = z.object({
 
 export type V1Localization = z.infer<typeof v1LocalizationSchema>;
 export type V1Recipes = z.infer<typeof v1RecipesSchema>;
+
+/** assembly_line.json. Older exports (before 0.6.0.29665) have no `types`, `assemblyLineType` or `lineHasMachines`. */
+export const v1AssemblyLineSchema = z.object({
+  types: z
+    .array(z.object({ identifier: z.string(), title: z.string().nullish(), machines: z.array(z.string()).default([]) }))
+    .optional(),
+  machines: z
+    .array(
+      z.object({
+        identifier: z.string(),
+        role: z.string().nullish(),
+        assemblyLineType: z.string().nullish(),
+        endConsumerSlotCount: z.number().nullish(),
+      }),
+    )
+    .default([]),
+  objects: z.array(
+    named.extend({
+      starterItem: z.string().nullish(),
+      sellItem: z.string(),
+      researchedBy: z.string().nullish(),
+      assemblyLineType: z.string().nullish(),
+      stages: z
+        .array(
+          z.object({
+            identifier: z.string(),
+            actions: z
+              .array(
+                z.object({
+                  identifier: z.string(),
+                  type: z.string().nullish(),
+                  parentAction: z.string().nullish(),
+                  producerAction: z
+                    .object({
+                      identifier: z.string(),
+                      name: z.string().nullish(),
+                      powerKJ: z.number().nullish(),
+                      items: z.array(itemAmount).default([]),
+                      fluids: z.array(fluidAmount).default([]),
+                    })
+                    .nullish(),
+                }),
+              )
+              .default([]),
+          }),
+        )
+        .default([]),
+      derived: z.object({
+        inputs: z.array(itemAmount).default([]),
+        fluidInputs: z.array(fluidAmount).default([]),
+        totalPowerKJ: z.number().nullish(),
+        startPowerKJ: z.number().nullish(),
+        painterPowerKJ: z.number().nullish(),
+        fullPaint: z.array(fluidAmount).default([]),
+        maxObjectsPerMinute: z.number().nullish(),
+        singleStartObjectsPerMinute: z.number().nullish(),
+        lineHasMachines: z.boolean().optional(),
+      }),
+    }),
+  ),
+});
+
+export type V1AssemblyLine = z.infer<typeof v1AssemblyLineSchema>;

@@ -53,6 +53,11 @@ export interface Recipe {
    * more towers raise speed by 25 % each but hot air only by 12.5 %.
    */
   machineInputs?: Record<MachineId, RecipeIO[]>;
+  /**
+   * Energy per craft in kJ, for buildings that use power per action instead of while running (assembly line).
+   * Their power is this energy times the real rate, so an idle share of a line uses nothing.
+   */
+  energyKJ?: number;
 }
 
 /** All inputs per craft when the recipe runs in this machine. */
@@ -121,7 +126,52 @@ export interface GameData {
   generators?: Generator[];
   /** Research projects that cost science packs, for the research calculator. */
   research?: ResearchProject[];
+  /** Assembly line details per robot recipe ("al:<object id>"). */
+  assemblyLines?: Map<RecipeId, AssemblyLine>;
 }
+
+/**
+ * One robot built on an assembly line. A line is a start, one producer per action, a painter and an end
+ * container on a rail. Actions take no time; the rail speed sets the rate (one start: `perLine` per minute).
+ */
+export interface AssemblyLine {
+  recipeId: RecipeId;
+  /** Assembly line object id, e.g. "_base_mining_robot_i". */
+  objectId: string;
+  /** Finished robot (sell item). */
+  itemId: ItemId;
+  /** Torso placed into the start. */
+  starterItemId?: ItemId;
+  /** Line type name, e.g. "Large Assembly Line". */
+  typeName: string;
+  /** Robots per minute of one line (one start). */
+  perLine: number;
+  /** Rail limit per minute. */
+  railMax?: number;
+  /** Producer actions in a valid order: each one producer. Attach before its weld. */
+  steps: AssemblyStep[];
+  /** kJ per robot: producers, start and painter. */
+  energyKJ: number;
+  startKJ: number;
+  painterKJ: number;
+  /** Paint for a fully coloured robot (metal needs none). */
+  fullPaint: { itemId: ItemId; liters: number }[];
+  /** Robots the end container holds before the line backs up. */
+  endCapacity?: number;
+}
+
+export interface AssemblyStep {
+  /** Producer action id, e.g. "_mir01_attachArmLeft". */
+  id: string;
+  name: string;
+  kJ: number;
+  items: { itemId: ItemId; amount: number }[];
+  /** Weld actions hang under their attach action. */
+  parent?: string;
+}
+
+/** Recipe id prefix of assembly line robots. */
+export const ASSEMBLY_LINE_PREFIX = 'al:';
 
 /** One research project: a research server uses one of each pack every `secondsPerPack` seconds. */
 export interface ResearchProject {

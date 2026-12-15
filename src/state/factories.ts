@@ -123,3 +123,45 @@ export function importFactories(
   }
   return { ok: true, factories: added };
 }
+
+// ---------- Assembly line parts as separate factories ----------
+
+/** A robot part the line consumes, at the rate the current plan needs it. */
+export interface PartDemand {
+  itemId: string;
+  perMin: number;
+  name: string;
+}
+
+/** The factory that makes only this part: its single target is the part. */
+export const partFactory = (factories: readonly Factory[], itemId: string) =>
+  factories.find((f) => f.plan.targets.length === 1 && f.plan.targets[0].itemId === itemId);
+
+/**
+ * Moves each part into its own factory (target = the rate needed) and lets the active plan take the parts
+ * as inputs, so its raw materials no longer include theirs. Running it again updates the part rates.
+ * `factories` must already contain the live plan of the active factory.
+ */
+export function splitParts(factories: readonly Factory[], activeId: string, parts: readonly PartDemand[]): Factory[] {
+  let out = [...factories];
+  for (const p of parts) {
+    const existing = partFactory(out.filter((f) => f.id !== activeId), p.itemId);
+    const target = { itemId: p.itemId, rate: p.perMin };
+    if (existing) {
+      out = out.map((f) => (f.id === existing.id ? { ...f, plan: { ...f.plan, targets: [target] } } : f));
+    } else {
+      out.push(createFactory(uniqueName(out, p.name), { ...emptyPlan(), targets: [target] }));
+    }
+  }
+  return out.map((f) =>
+    f.id === activeId ? { ...f, plan: { ...f.plan, inputs: [...new Set([...f.plan.inputs, ...parts.map((p) => p.itemId)])] } } : f,
+  );
+}
+
+/** Undoes splitParts: the active plan makes the parts again and the part factories are removed. */
+export function mergeParts(factories: readonly Factory[], activeId: string, itemIds: readonly string[]): Factory[] {
+  const ids = new Set(itemIds);
+  return factories
+    .filter((f) => f.id === activeId || !(f.plan.targets.length === 1 && ids.has(f.plan.targets[0].itemId)))
+    .map((f) => (f.id === activeId ? { ...f, plan: { ...f.plan, inputs: f.plan.inputs.filter((i) => !ids.has(i)) } } : f));
+}

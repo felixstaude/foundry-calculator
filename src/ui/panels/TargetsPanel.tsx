@@ -2,7 +2,8 @@ import { useMemo } from 'react';
 import type { Target, TargetUnit } from '../../core/plan';
 import { targetProducer } from '../../core/targets';
 import { fill, useT } from '../../i18n';
-import { useStore } from '../../state/store';
+import { useMode, useStore } from '../../state/store';
+import { useRobotIds } from '../assembly';
 import { IconButton } from '../components/IconButton';
 import { ItemLink } from '../components/ItemLink';
 import { ItemPicker } from '../components/ItemPicker';
@@ -20,7 +21,18 @@ export function TargetsPanel() {
   const addTarget = useStore((s) => s.addTarget);
   const setTarget = useStore((s) => s.setTarget);
   const removeTarget = useStore((s) => s.removeTarget);
-  const exclude = useMemo(() => targets.map((x) => x.itemId), [targets]);
+  const mode = useMode();
+  const robots = useRobotIds();
+  // Assembly line mode offers only robots; crafting mode leaves them out.
+  const exclude = useMemo(
+    () => [...targets.map((x) => x.itemId), ...(mode === 'crafting' ? robots : [])],
+    [targets, mode, robots],
+  );
+  const updatePlan = useStore((s) => s.updatePlan);
+  const add = (itemId: string) =>
+    mode === 'assembly'
+      ? updatePlan((p) => (p.targets.some((x) => x.itemId === itemId) ? p : { ...p, targets: [...p.targets, { itemId, rate: 1, unit: 'machines' }] }))
+      : addTarget(itemId);
 
   return (
     <Section title={t.targets}>
@@ -47,7 +59,7 @@ export function TargetsPanel() {
                   >
                     <option value="perMin">{t.unitPerMin}</option>
                     <option value="machines" disabled={!producer && !machines}>
-                      {t.unitMachines}
+                      {mode === 'assembly' ? t.alUnitLines : t.unitMachines}
                     </option>
                   </select>
                   <IconButton label={`${t.removeTarget}: ${item.name}`} onClick={() => removeTarget(i)}>
@@ -66,7 +78,12 @@ export function TargetsPanel() {
           })}
         </ul>
       )}
-      <ItemPicker placeholder={t.addTarget} exclude={exclude} onPick={(id) => addTarget(id)} />
+      <ItemPicker
+        placeholder={mode === 'assembly' ? t.addRobot : t.addTarget}
+        exclude={exclude}
+        only={mode === 'assembly' ? robots : undefined}
+        onPick={add}
+      />
     </Section>
   );
 }

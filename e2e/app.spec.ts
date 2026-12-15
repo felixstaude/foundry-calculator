@@ -328,30 +328,48 @@ test('power calculator takes the factory demand and adds the chain\'s own use', 
   await expect(page.getByLabel('Leistung')).toBeVisible();
 });
 
-test('plans an assembly line and moves the robot parts into their own factories', async ({ page }) => {
+test('assembly line mode: own factory tabs, lines on the production tab, parts as own factories', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
 
   await page.goto('./');
-  await page.getByRole('tab', { name: 'Fertigungslinie' }).click();
-  await expect(page.getByText('Diese Fabrik baut noch keinen Roboter')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Roboter' }).selectOption({ label: 'Abbauroboter' });
-  await page.getByRole('textbox', { name: 'Menge' }).fill('2');
-  await page.getByRole('button', { name: 'Zum Plan hinzufügen' }).click();
+  await page.getByPlaceholder('Ziel hinzufügen …').fill('Fertiger');
+  await page.keyboard.press('Enter');
+  const tabs = page.getByRole('tablist', { name: 'Fabriken' });
+  const mode = page.getByRole('group', { name: 'Modus' });
+  await expect(tabs.getByRole('tab')).toHaveCount(1);
 
+  await mode.getByRole('button', { name: 'Assembly Line' }).click();
+  await expect(mode.getByRole('button', { name: 'Assembly Line' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('heading', { name: 'Fertigungslinien planen' })).toBeVisible();
+  await expect(tabs.getByRole('tab')).toHaveCount(1);
+  await expect(tabs.getByRole('tab', { name: /Fertiger/ })).toHaveCount(0);
+
+  // Only robots can be picked here.
+  await page.getByPlaceholder('Roboter hinzufügen …').fill('Fertiger');
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
+  await page.getByPlaceholder('Roboter hinzufügen …').fill('Abbauroboter');
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(1);
+  await page.getByPlaceholder('Roboter hinzufügen …').fill('');
+  await page.getByRole('button', { name: '+ 1 Linie: Abbauroboter' }).click();
+
+  await page.getByRole('tab', { name: 'Produktion' }).click();
   const card = page.locator('section', { has: page.getByRole('heading', { name: /Abbauroboter.*Linie/ }) });
   await expect(card).toBeVisible();
+  await expect(card.getByRole('heading')).toContainText('1 Linie');
   await expect(card.getByRole('row')).toHaveCount(11);
-  await expect(card.getByRole('heading')).toContainText('2 Linien');
   await expect(card.getByText('fasst 400 Roboter')).toBeVisible();
 
   await card.getByRole('button', { name: 'Jedes Teil als eigene Fabrik' }).click();
-  const tabs = page.getByRole('tablist', { name: 'Fabriken' });
   await expect(tabs.getByRole('tab', { name: 'Abbauroboter-Arm' })).toBeVisible();
   await expect(card.getByRole('button', { name: 'Jedes Teil als eigene Fabrik' })).toHaveAttribute('aria-pressed', 'true');
-
   await card.getByRole('button', { name: 'In dieser Fabrik herstellen' }).click();
   await expect(tabs.getByRole('tab', { name: 'Abbauroboter-Arm' })).toHaveCount(0);
+
+  // Back to crafting: its own factory again.
+  await mode.getByRole('button', { name: 'Crafting' }).click();
+  await expect(tabs.getByRole('tab', { name: /Fertiger/ })).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: /Abbauroboter/ })).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { fill, useT } from '../../i18n';
-import { exportFactories, factoryTitle, importFactories, type Factory } from '../../state/factories';
-import { syncedFactories, useStore } from '../../state/store';
+import { exportFactories, factoryTitle, importFactories, kindOf, type Factory, type FactoryKind } from '../../state/factories';
+import { syncedFactories, useMode, useStore } from '../../state/store';
+import { robotIds } from '../assembly';
 import { IconButton } from '../components/IconButton';
 import { itemOf, useData } from '../context';
 
@@ -9,7 +10,9 @@ import { itemOf, useData } from '../context';
 export function FactoryBar() {
   const t = useT();
   const data = useData();
-  const factories = useStore((s) => s.factories);
+  const allFactories = useStore((s) => s.factories);
+  const mode = useMode();
+  const factories = allFactories.filter((f) => kindOf(f) === mode);
   const activeId = useStore((s) => s.activeId);
   const plan = useStore((s) => s.plan);
   const sharedFactoryId = useStore((s) => s.sharedFactoryId);
@@ -20,8 +23,10 @@ export function FactoryBar() {
   // A factory opened from a link is named after its first target once item names are known.
   useEffect(() => {
     if (!sharedFactoryId) return;
-    const first = useStore.getState().factories.find((f) => f.id === sharedFactoryId)?.plan.targets[0];
-    nameSharedFactory(first && itemOf(data, first.itemId).name);
+    const targets = useStore.getState().factories.find((f) => f.id === sharedFactoryId)?.plan.targets ?? [];
+    const robots = robotIds(data);
+    const kind: FactoryKind = targets.length > 0 && targets.every((x) => robots.has(x.itemId)) ? 'assembly' : 'crafting';
+    nameSharedFactory(targets[0] && itemOf(data, targets[0].itemId).name, kind);
   }, [sharedFactoryId, data, nameSharedFactory]);
 
   useEffect(() => {
@@ -38,6 +43,7 @@ export function FactoryBar() {
   return (
     <div className="border-b border-zinc-800 bg-zinc-950 px-2 pt-1.5">
       <div className="flex items-end gap-1">
+        {data.assemblyLines && <ModeSwitch mode={mode} />}
         <div role="tablist" aria-label={t.factories} className="flex min-w-0 flex-1 items-end gap-0.5 overflow-x-auto">
           {factories.map((f) => {
             const active = f.id === activeId;
@@ -96,6 +102,31 @@ export function FactoryBar() {
           {status.text}
         </p>
       )}
+    </div>
+  );
+}
+
+/** Crafting or assembly line: each mode has its own factory tabs and the same views. */
+function ModeSwitch({ mode }: { mode: FactoryKind }) {
+  const t = useT();
+  const setMode = useStore((s) => s.setMode);
+  const modes: [FactoryKind, string][] = [
+    ['crafting', t.modeCrafting],
+    ['assembly', t.modeAssembly],
+  ];
+  return (
+    <div role="group" aria-label={t.calcMode} className="mb-1 mr-2 flex shrink-0 overflow-hidden rounded-md border border-zinc-700 text-sm">
+      {modes.map(([kind, label]) => (
+        <button
+          key={kind}
+          type="button"
+          aria-pressed={mode === kind}
+          className={`px-3 py-1 ${mode === kind ? 'bg-accent font-medium text-zinc-950' : 'text-zinc-300 hover:bg-zinc-800'}`}
+          onClick={() => setMode(kind)}
+        >
+          {label}
+        </button>
+      ))}
     </div>
   );
 }

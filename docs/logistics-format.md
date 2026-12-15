@@ -59,3 +59,7 @@ export has both, the calculator uses the Foundry wiki (Battery (Large) stores 10
 
 - `batteries[].capacityKJ`: stored energy per building (`battery_capacityKJ_str`).
 - `solarCycle`: seconds of sunlight and of night per game day.
+
+`solarCycle.panels[]` (optional): output curve per panel as `profile: [[seconds since sunrise, kW], …]`, linear in between and 0 from
+`daySec` to the end of the day. With it the calculator sizes panels by the energy per day and batteries by the largest shortfall
+(night plus dawn and dusk below the demand). Without it a panel delivers `outputKW` for the whole `daySec`.

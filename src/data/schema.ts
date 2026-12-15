@@ -176,7 +176,18 @@ export const logisticsFileSchema = z.object({
     .default([])
     .catch([]),
   /** Day/night cycle for solar (optional, newer exports): seconds of sunlight and of night per game day. */
-  solarCycle: z.object({ daySec: z.number().positive(), nightSec: z.number().positive() }).nullish().catch(undefined),
+  solarCycle: z
+    .object({
+      daySec: z.number().positive(),
+      nightSec: z.number().positive(),
+      /** Output curve per panel: [seconds since sunrise, kW], linear in between. */
+      panels: z
+        .array(z.object({ id: z.string(), profile: z.array(z.tuple([z.number(), z.number()])).min(2) }))
+        .default([])
+        .catch([]),
+    })
+    .nullish()
+    .catch(undefined),
 });
 
 export type RecipesFile = z.infer<typeof recipesFileSchema>;

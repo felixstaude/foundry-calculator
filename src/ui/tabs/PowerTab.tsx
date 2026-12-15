@@ -3,7 +3,7 @@ import type { SolveResult } from '../../core/solver';
 import { usePlanTotals } from '../components/PlanStats';
 import { POWER_ITEM } from '../../core/model';
 import { findGenerator, powerPlan } from '../../core/power';
-import { solarNight } from '../../core/solar';
+import { panelProfile, solarNight } from '../../core/solar';
 import { fill, useT } from '../../i18n';
 import { usePlanSolve } from '../../state/game';
 import { POWER_UNIT_KW, useStore, type PowerUnit } from '../../state/store';
@@ -40,9 +40,10 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
   const battery = storage && (storage.batteries.find((b) => b.id === calc.battery) ?? storage.batteries[0]);
   const night =
     generator && storage && battery && (calc.night ?? true)
-      ? solarNight(demandKW, generator.outputKW, battery.capacityKJ, storage)
+      ? solarNight(demandKW, panelProfile(storage, generator.id, generator.outputKW), battery.capacityKJ, storage)
       : undefined;
-  const kW = roundKW((night?.panelKW ?? demandKW) / (1 - ownShare));
+  // The plan counts panels at their full output, so ask for that many panels' worth.
+  const kW = roundKW((night && generator ? night.panels * generator.outputKW : demandKW) / (1 - ownShare));
   const plan = useMemo(
     () => powerPlan(data, base, { kW, source: generator?.id, supply: calc.supply }),
     [data, base, kW, generator?.id, calc.supply],
@@ -209,9 +210,8 @@ export function PowerTab({ factory }: { factory?: SolveResult }) {
                 </dl>
                 <p className="text-zinc-300">
                   {fill(t.powerSolarSplit, {
-                    total: f.power(night.panelKW),
+                    total: f.power(night.peakKW),
                     demand: f.power(demandKW),
-                    charge: f.power(night.chargeKW),
                   })}
                 </p>
                 <p className="text-xs text-zinc-500">

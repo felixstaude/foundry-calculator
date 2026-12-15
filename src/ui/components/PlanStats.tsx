@@ -6,11 +6,12 @@ import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
 import { useMining } from '../mining';
 
-/** Totals of a plan: buildings, miners, raw input and power use of machines plus miners. */
-export function usePlanTotals(result: SolveResult) {
+/** Totals of a plan: buildings, miners, raw input and power use of machines plus miners. `exact` ignores rounding. */
+export function usePlanTotals(result: SolveResult | undefined, exact = false) {
   const data = useData();
-  const roundMachines = useStore((s) => s.plan.roundMachines ?? false);
+  const roundMachines = useStore((s) => !exact && (s.plan.roundMachines ?? false));
   const mining = useMining(result);
+  if (!result) return { buildings: 0, miners: 0, machinePower: 0, minerPower: 0, power: 0, raw: 0, recipes: 0 };
   const buildings = result.runs.reduce((s, r) => s + wholeMachines(r.machines), 0);
   const miners = mining.reduce((s, m) => s + wholeMachines(m.mined.count), 0);
   // Same counting as the tables: exact machines, or whole ones when rounding is on.

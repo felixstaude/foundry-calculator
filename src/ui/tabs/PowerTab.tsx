@@ -1,7 +1,9 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import type { SolveResult } from '../../core/solver';
+import { usePlanTotals } from '../components/PlanStats';
 import { POWER_ITEM } from '../../core/model';
 import { findGenerator, powerPlan } from '../../core/power';
-import { useT } from '../../i18n';
+import { fill, useT } from '../../i18n';
 import { usePlanSolve } from '../../state/game';
 import { POWER_UNIT_KW, useStore, type PowerUnit } from '../../state/store';
 import { FlowList } from '../components/FlowList';
@@ -10,11 +12,15 @@ import { useData } from '../context';
 import { parseNumber, useFormat } from '../format';
 import { ProductionTab } from './ProductionTab';
 
+/** Above this the plant type cannot really power itself; cap to keep the numbers finite. */
+const MAX_OWN_SHARE = 0.9;
+const roundKW = (kW: number) => Math.round(kW * 1000) / 1000;
+
 const field = 'rounded border border-zinc-700 bg-zinc-900 px-2 py-1 text-sm text-zinc-100';
 const label = 'flex flex-col gap-1 text-xs text-zinc-400';
 
 /** Separate power calculator: a power output and a plant type in, plants, fuel and supply chain out. */
-export function PowerTab() {
+export function PowerTab({ factory }: { factory?: SolveResult }) {
   const t = useT();
   const data = useData();
   const f = useFormat();
@@ -22,49 +28,82 @@ export function PowerTab() {
   const setCalc = useStore((s) => s.setPowerCalc);
   const base = useStore((s) => s.plan);
   const generator = findGenerator(data, calc.source);
-  const kW = calc.value * POWER_UNIT_KW[calc.unit];
+  const factoryKW = usePlanTotals(factory).power;
+  const auto = (calc.auto ?? true) && factoryKW > 0;
+  const demandKW = auto ? factoryKW : calc.value * POWER_UNIT_KW[calc.unit];
+  // Share of the produced power that the plants' own supply chain uses (pumps, miners, crushers …).
+  // The chain scales linearly with the output, so one solve gives the share and the gross output follows.
+  const [ownShare, setOwnShare] = useState(0);
+  const kW = roundKW(demandKW / (1 - ownShare));
   const plan = useMemo(
     () => powerPlan(data, base, { kW, source: generator?.id, supply: calc.supply }),
     [data, base, kW, generator?.id, calc.supply],
   );
   const solve = usePlanSolve(data, plan);
+  const solved = solve.result?.status === 'optimal' ? solve.result : undefined;
+  const chainKW = usePlanTotals(solved, true).power;
+  const solvedKW = solved?.items.find((i) => i.itemId === POWER_ITEM)?.produced ?? 0;
+  const share = solvedKW > 0 ? Math.min(chainKW / solvedKW, MAX_OWN_SHARE) : 0;
+  useEffect(() => {
+    if (solved && Math.abs(share - ownShare) > 1e-6) setOwnShare(share);
+  }, [solved, share, ownShare]);
 
   if (!data.generators?.length) return <p className="text-sm text-zinc-400">{t.powerNoData}</p>;
 
   const result = solve.result?.status === 'optimal' ? solve.result : undefined;
   const plants = result?.runs.filter((r) => r.outputs.some((o) => o.itemId === POWER_ITEM)) ?? [];
-  const raw = result?.items.filter((i) => i.imported > 1e-9).map((i) => ({ itemId: i.itemId, perMin: i.imported })) ?? [];
+  const raw =
+    result?.items.filter((i) => i.imported > 1e-9).map((i) => ({ itemId: i.itemId, perMin: i.imported })) ?? [];
   const isSolar = generator && !generator.supplies.length && !generator.inputItem;
 
   return (
     <div className="space-y-4">
       <Card>
         <div className="flex flex-wrap items-end gap-4 p-4">
-          <label className={label}>
-            {t.powerAmount}
-            <span className="flex gap-1">
+          {factoryKW > 0 && (
+            <label className="flex items-center gap-2 self-center text-sm text-zinc-300">
               <input
-                className={`${field} w-28 tabular-nums`}
-                inputMode="decimal"
-                aria-label={t.powerAmount}
-                defaultValue={String(calc.value)}
-                onChange={(e) => {
-                  const v = parseNumber(e.target.value);
-                  if (v !== undefined && v >= 0) setCalc((c) => ({ ...c, value: v }));
-                }}
+                type="checkbox"
+                checked={auto}
+                onChange={(e) => setCalc((c) => ({ ...c, auto: e.target.checked }))}
               />
-              <select
-                className={field}
-                aria-label={t.powerUnit}
-                value={calc.unit}
-                onChange={(e) => setCalc((c) => ({ ...c, unit: e.target.value as PowerUnit }))}
-              >
-                {(Object.keys(POWER_UNIT_KW) as PowerUnit[]).map((u) => (
-                  <option key={u}>{u}</option>
-                ))}
-              </select>
-            </span>
-          </label>
+              {t.powerFromFactory}
+            </label>
+          )}
+          {auto ? (
+            <div className={label}>
+              {t.powerAmount}
+              <span className="py-1 text-sm tabular-nums text-zinc-100" data-testid="power-demand">
+                {f.power(factoryKW)}
+              </span>
+            </div>
+          ) : (
+            <label className={label}>
+              {t.powerAmount}
+              <span className="flex gap-1">
+                <input
+                  className={`${field} w-28 tabular-nums`}
+                  inputMode="decimal"
+                  aria-label={t.powerAmount}
+                  defaultValue={String(calc.value)}
+                  onChange={(e) => {
+                    const v = parseNumber(e.target.value);
+                    if (v !== undefined && v >= 0) setCalc((c) => ({ ...c, value: v }));
+                  }}
+                />
+                <select
+                  className={field}
+                  aria-label={t.powerUnit}
+                  value={calc.unit}
+                  onChange={(e) => setCalc((c) => ({ ...c, unit: e.target.value as PowerUnit }))}
+                >
+                  {(Object.keys(POWER_UNIT_KW) as PowerUnit[]).map((u) => (
+                    <option key={u}>{u}</option>
+                  ))}
+                </select>
+              </span>
+            </label>
+          )}
           <label className={label}>
             {t.powerPlant}
             <select
@@ -100,6 +139,15 @@ export function PowerTab() {
         <p className="px-4 pb-3 text-xs text-zinc-500">
           {t.powerHint} {isSolar && t.powerSolarNote}
         </p>
+        {result && ownShare > 0 && (
+          <p className="px-4 pb-3 text-sm text-zinc-300" data-testid="power-breakdown">
+            {fill(t.powerBreakdown, {
+              demand: f.power(demandKW),
+              own: f.power(kW - demandKW),
+              total: f.power(kW),
+            })}
+          </p>
+        )}
       </Card>
 
       {(solve.error || solve.result?.status === 'failed') && (

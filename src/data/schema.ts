@@ -170,6 +170,13 @@ export const logisticsFileSchema = z.object({
       }),
     )
     .default([]),
+  /** Batteries (optional, newer exports): stored energy per building. */
+  batteries: z
+    .array(z.object({ id: z.string(), name: z.string(), capacityKJ: z.number().positive() }))
+    .default([])
+    .catch([]),
+  /** Day/night cycle for solar (optional, newer exports): seconds of sunlight and of night per game day. */
+  solarCycle: z.object({ daySec: z.number().positive(), nightSec: z.number().positive() }).nullish().catch(undefined),
 });
 
 export type RecipesFile = z.infer<typeof recipesFileSchema>;

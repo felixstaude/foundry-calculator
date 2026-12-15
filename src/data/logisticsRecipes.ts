@@ -174,6 +174,7 @@ function powerProduction(file: LogisticsFile, name: Name, fuels: Fuel[], out: Lo
       }
     } else {
       // Solar: no input. The export's outputKW is the daytime peak.
+      generator.solar = true;
       add(toRecipe(g.id, generatorName, MINUTE_MS, [], power, [tag]));
     }
     if (generator.recipeIds.length) out.generators.push(generator);

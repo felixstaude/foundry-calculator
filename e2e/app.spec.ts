@@ -274,6 +274,29 @@ test('power calculator: plants, fuel and supply chain for a power output', async
   expect(errors).toEqual([]);
 });
 
+test('power calculator: solar panels with batteries for the night', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const draft = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
+  await mockData(page, { logistics: draft });
+  await page.goto('./');
+  await page.getByRole('tab', { name: 'Strom' }).click();
+  await page.getByLabel('Kraftwerk').selectOption('_base_solar_panel_ii');
+  await page.getByLabel('Leistung', { exact: true }).fill('10');
+  await page.getByLabel('Einheit').selectOption('MW');
+
+  // 10 MW around the clock: 10 MW × 1800 s / 825 s / 650 kW = 33.57 panels, 10 MW × 975 s / 1000 MJ = 9.75 batteries.
+  const card = page.getByTestId('solar-storage');
+  await expect(card).toContainText('33,57 (34)');
+  await expect(card).toContainText('9,75 (10)');
+  await expect(card).toContainText('3,44 Module pro Batterie');
+  // Without the night only the daytime panels remain.
+  await page.getByRole('checkbox', { name: 'Auch nachts (mit Batterien)' }).uncheck();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByRole('listitem').filter({ hasText: /15,38 \(16\)$/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('core mining adds fracking liquid and towers', async ({ page }) => {
   const u5 = JSON.parse(readFileSync(new URL('../test/fixtures/v1/logistics-v0.6.0.29665.json', import.meta.url), 'utf8'));
   await mockData(page, { logistics: u5 });

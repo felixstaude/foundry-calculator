@@ -4,6 +4,7 @@ import { POWER_ITEM } from '../src/core/model';
 import { normalizeV1 } from '../src/data/normalizeV1';
 import { v1FixtureFiles } from './loadFixture';
 import { solve } from './helpers';
+import { solarNight } from '../src/core/solar';
 
 const logistics = JSON.parse(readFileSync(new URL('./fixtures/v1/logistics-draft-beta.json', import.meta.url), 'utf8'));
 const data = normalizeV1({ ...v1FixtureFiles(), logistics }, 'de');
@@ -128,5 +129,45 @@ describe('unconfirmed miners and whole machines', async () => {
     expect(wholeMachines(1.01)).toBe(2);
     expect(wholeMachines(0.00001)).toBe(1);
     expect(wholeMachines(0)).toBe(0);
+  });
+});
+
+describe('solar around the clock', () => {
+  it('marks solar panels and has wiki fallback values without export data', () => {
+    const solar = data.generators!.find((g) => g.id === '_base_solar_panel_ii')!;
+    expect(solar.solar).toBe(true);
+    expect(data.generators!.find((g) => g.id === '_base_turbine_i')!.solar).toBeUndefined();
+    expect(data.solarStorage).toMatchObject({ daySec: 825, nightSec: 975, source: 'wiki' });
+    expect(data.solarStorage!.batteries[0]).toMatchObject({ id: '_base_battery_ii', capacityKJ: 1_000_000 });
+  });
+
+  it('large panels and large batteries: about 3.44 panels per battery', () => {
+    const n = solarNight(298, 650, 1_000_000, { daySec: 825, nightSec: 975 });
+    expect(n.panelsPerBattery).toBeCloseTo(3.44, 2);
+    // 10 MW: panel output 10 MW × 1800 / 825; batteries 10 MW × 975 s / 1000 MJ.
+    const m = solarNight(10000, 650, 1_000_000, { daySec: 825, nightSec: 975 });
+    expect(m.panelKW).toBeCloseTo(21818.18, 1);
+    expect(m.chargeKW).toBeCloseTo(11818.18, 1);
+    expect(m.batteries).toBeCloseTo(9.75);
+    expect(m.panelKW / 650 / m.batteries).toBeCloseTo(m.panelsPerBattery);
+  });
+
+  it('takes batteries and the day cycle from logistics.json when the export has them', () => {
+    const d = normalizeV1(
+      {
+        ...v1FixtureFiles(),
+        logistics: {
+          ...logistics,
+          batteries: [
+            { id: '_base_battery_i', name: 'Battery (Small)', capacityKJ: 100_000 },
+            { id: '_base_battery_ii', name: 'Battery (Large)', capacityKJ: 1_000_000 },
+          ],
+          solarCycle: { daySec: 900, nightSec: 900 },
+        },
+      },
+      'de',
+    );
+    expect(d.solarStorage).toMatchObject({ daySec: 900, nightSec: 900, source: 'data' });
+    expect(d.solarStorage!.batteries.map((b) => b.id)).toEqual(['_base_battery_ii', '_base_battery_i']);
   });
 });

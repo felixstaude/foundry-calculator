@@ -36,6 +36,10 @@ export interface PowerCalc {
   supply?: string;
   /** Take the demand from the active factory instead of `value`. Default on. */
   auto?: boolean;
+  /** Solar: also cover the night with batteries. Default on. */
+  night?: boolean;
+  /** Solar: battery building id. Undefined = largest. */
+  battery?: string;
 }
 
 export const POWER_UNIT_KW: Record<PowerUnit, number> = { kW: 1, MW: 1e3, GW: 1e6 };
@@ -121,6 +125,8 @@ const savedPowerCalc = (persisted: unknown): PowerCalc | undefined => {
     ...(typeof p.source === 'string' && { source: p.source }),
     ...(typeof p.supply === 'string' && { supply: p.supply }),
     ...(typeof p.auto === 'boolean' && { auto: p.auto }),
+    ...(typeof p.night === 'boolean' && { night: p.night }),
+    ...(typeof p.battery === 'string' && { battery: p.battery }),
   };
 };
 

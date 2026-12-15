@@ -116,7 +116,7 @@ export interface GameDataParts {
   tagNames: Map<string, string>;
   fluids: Set<string>;
   itemName: (id: string) => string;
-  extras?: Pick<GameData, 'logistics' | 'power' | 'unlockedBy' | 'researchNames' | 'research' | 'generators' | 'assemblyLines'>;
+  extras?: Pick<GameData, 'logistics' | 'power' | 'unlockedBy' | 'researchNames' | 'research' | 'generators' | 'solarStorage' | 'assemblyLines'>;
 }
 
 /** Builds the indexes, items and raw detection shared by both export formats. */

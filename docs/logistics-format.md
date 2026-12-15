@@ -43,3 +43,19 @@ The app defaults to the fastest belt, pipe and miner; users can pick others.
   "power": { "drill_i": 100 }
 }
 ```
+
+## Solar storage (optional)
+
+The power tab plans solar panels around the clock with batteries. Two optional top-level fields carry the values; until an
+export has both, the calculator uses the Foundry wiki (Battery (Large) stores 1000 MJ) and player measurements (825 s sun,
+975 s night per 30 minute day).
+
+```json
+{
+  "batteries": [{ "id": "_base_battery_ii", "name": "Battery (Large)", "capacityKJ": 1000000 }],
+  "solarCycle": { "daySec": 825, "nightSec": 975 }
+}
+```
+
+- `batteries[].capacityKJ`: stored energy per building (`battery_capacityKJ_str`).
+- `solarCycle`: seconds of sunlight and of night per game day.

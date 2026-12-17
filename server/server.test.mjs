@@ -180,7 +180,7 @@ test('guessing mod codes and writing too often are limited', async () => {
   let t = 0;
   const store = { modGroup: { get: (c) => (c === '1111111111' ? { code: 'G' } : undefined) }, modUsed: { run() {} } };
   const writes = [];
-  const hub = { readKey: () => undefined, setKey: (...a) => writes.push(a) };
+  const hub = { setKey: (...a) => writes.push(a) };
   const sync = createModSync(store, hub, { now: () => t, maxMisses: 3 });
   const body = (code, research = []) => JSON.stringify({ code, game: '1', research });
   for (let i = 0; i < 3; i++) assert.equal(sync.report('ip', body('2222222222'))[0], 404);
@@ -191,6 +191,10 @@ test('guessing mod codes and writing too often are limited', async () => {
   t += 2000;
   assert.equal(sync.report('other', body('1111111111', ['a']))[0], 200);
   assert.equal(writes.length, 2);
+  // An unchanged report is written too (it updates the time of the last report).
+  t += 2001;
+  assert.equal(sync.report('other', body('1111111111', ['a']))[0], 200);
+  assert.equal(writes.length, 3);
   t += 600_001;
   assert.equal(sync.report('ip', body('1111111111', ['b']))[0], 200);
 
@@ -211,4 +215,41 @@ test('limits count IPv6 addresses by their /64 network', async () => {
   assert.equal(addressKey('2a01:4f8:231:710::2'), '2a01:4f8:231:710::/64');
   assert.equal(addressKey('2a01:04f8:0231:0710:dead:beef:1:2'), '2a01:4f8:231:710::/64');
   assert.equal(addressKey('2a01:4f8::1'), '2a01:4f8:0:0::/64');
+});
+
+test('rate-limit tables never drop live entries, and IPv6 sites are counted as a whole', async () => {
+  const { createModSync, windowCounter } = await import('./modsync.mjs');
+  let t = 0;
+  const c = windowCounter(1, 1000, () => t, 3);
+  for (const k of ['a', 'b', 'c']) c.add(k);
+  // Full of live entries: a new key counts as over the limit instead of evicting 'a'.
+  assert.equal(c.full('d'), true);
+  c.add('d');
+  assert.equal(c.full('a'), true);
+  t += 1001;
+  assert.equal(c.full('d'), false);
+
+  const store = { modGroup: { get: () => undefined }, modUsed: { run() {} } };
+  const sync = createModSync(store, { setKey() {} }, { now: () => t, maxMisses: 100, maxSiteMisses: 3 });
+  const body = JSON.stringify({ code: '2222222222', game: '1', research: [] });
+  const statuses = [1, 2, 3, 4, 5].map((i) => sync.report(`2001:db8:1:${i}::1`, body)[0]);
+  assert.deepEqual(statuses, [404, 404, 404, 429, 429]);
+  assert.equal(sync.report('2001:db8:2:1::1', body)[0], 404);
+});
+
+test('mod codes and group codes never collide; a full group refuses the report', async () => {
+  const { createModSync } = await import('./modsync.mjs');
+  const store = {
+    modGroup: { get: (c) => (c === '1111111111' ? { code: 'G' } : undefined) },
+    modUsed: { run() {} },
+    get: { get: () => ({}) },
+  };
+  const sync = createModSync(store, { setKey: () => false });
+  assert.equal(sync.report('x', JSON.stringify({ code: '1111111111', game: '1', research: [] }))[0], 413);
+  // Every candidate is "taken" as a group code here, so a new mod code is never handed out as one.
+  let tries = 0;
+  const { newModCode } = await import('./modsync.mjs');
+  const code = newModCode((c) => ++tries < 5 || !!store.modGroup.get(c));
+  assert.equal(tries, 5);
+  assert.match(code, /^\d{10}$/);
 });

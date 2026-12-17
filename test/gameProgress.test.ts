@@ -80,6 +80,12 @@ describe('planning by the game research', () => {
     expect(resolvePlan({ ...emptyPlan(), research: { pumpjack: 9 } }, emptySettings(), p).research).toEqual({ pumpjack: 4, mining: 2 });
   });
 
+  it('keeps hand-set levels the game did not report', () => {
+    const settings = { ...emptySettings(), research: { pumpjack: 5, mining: 1 } };
+    const p = progress(['_base_pumpjack_efficiency_i'], { levels: { _base_mining_efficiency: 0 } });
+    expect(resolvePlan(emptyPlan(), settings, p).research).toEqual({ pumpjack: 5, mining: 0 });
+  });
+
   it('the solver does not use locked recipes', async () => {
     const highs = (await getHighs()) as unknown as LpSolver;
     const recipe = data.recipes.get(lockedRecipe)!;

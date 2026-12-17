@@ -143,7 +143,8 @@ export function resolvePlan(plan: Plan, shared: Settings, game?: GameProgress): 
   const out: Plan = { ...plan, ...emptySettingsFields(), ...settings, game: undefined };
   if (game && !settings.ignoreGame) {
     out.game = game;
-    out.research = gameResearchLevels(game);
+    const levels = gameResearchLevels(game);
+    if (Object.keys(levels).length) out.research = { ...out.research, ...levels };
   }
   return out;
 }

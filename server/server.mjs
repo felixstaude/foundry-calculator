@@ -133,27 +133,28 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
   };
 
   function create(doc) {
-    const code = newCode((c) => !!store.get.get(c));
+    // Never equal to a mod code (both are 10 digits).
+    const code = newCode((c) => !!store.get.get(c) || !!store.modGroup?.get(c));
     const t = now();
     store.insert.run(code, JSON.stringify(doc), t, t);
     return code;
   }
 
-  /** A key of a group's doc; null when the group does not exist. */
-  function readKey(code, key) {
-    const g = load(code);
-    if (!g) return null;
-    const v = g.doc[key];
-    if (g.clients.size === 0 && !g.dirty) live.delete(code);
-    return v;
-  }
-
-  /** Server-side write of one key (game mod sync); open clients get it as a normal op. */
+  /**
+   * Server-side write of one key (game mod sync); open clients get it as a normal op.
+   * null: no such group; false: the doc would get too large (nothing written).
+   */
   function setKey(code, key, value) {
     const g = load(code);
-    if (!g) return false;
+    if (!g) return null;
     const ops = [[key, value]];
+    const backup = g.doc[key];
     applyOps(g.doc, ops);
+    if (Object.keys(g.doc).length > MAX_KEYS || docSize(g.doc) > MAX_DOC) {
+      applyOps(g.doc, [[key, backup === undefined ? null : backup]]);
+      if (g.clients.size === 0 && !g.dirty) live.delete(code);
+      return false;
+    }
     g.seq++;
     schedule(g);
     for (const c of g.clients) send(c, { t: 'ops', seq: g.seq, ops });
@@ -168,6 +169,10 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
       const g = ws.group;
       if (!g || !modCodes) return send(ws, { t: 'error', error: 'not_joined' });
       const op = msg.op === 'new' || msg.op === 'revoke' ? msg.op : 'get';
+      // A few changes per connection and minute are plenty.
+      ws.modChanges = (ws.modChanges ?? []).filter((t) => now() - t < 60_000);
+      if (op !== 'get' && ws.modChanges.length >= 10) return send(ws, { t: 'error', error: 'rate_limited' });
+      if (op !== 'get') ws.modChanges.push(now());
       const code = modCodes.manage(g.code, op);
       // Everyone in the group sees the current mod code (members already have full access to the group).
       if (op === 'get') return send(ws, { t: 'modcode', code });
@@ -219,7 +224,7 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
     store.expire.run(now() - TTL_DAYS * 86_400_000);
     store.modOrphans.run();
   };
-  return { create, onMessage, leave, flushAll, expire, live, readKey, setKey, setModCodes };
+  return { create, onMessage, leave, flushAll, expire, live, setKey, setModCodes };
 }
 
 // ---------- HTTP ----------

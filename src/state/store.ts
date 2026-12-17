@@ -433,8 +433,14 @@ export const useMode = () => useStore((s) => kindOf(s.factories.find((f) => f.id
 
 /** Sets the game progress of the open group (undefined: none) and re-resolves the active plan. */
 export function setGameProgress(game: GameProgress | undefined): void {
-  const same = game === gameProgress || (!!game && !!gameProgress && JSON.stringify(game) === JSON.stringify(gameProgress));
-  if (same) return;
+  const key = (g: GameProgress | undefined) => (g ? JSON.stringify({ ...g, at: 0 }) : '');
+  if (game === gameProgress) return;
+  if (key(game) === key(gameProgress)) {
+    // Only the report time changed: no new plan (and no new solve).
+    gameProgress = game;
+    useStore.setState({ game });
+    return;
+  }
   gameProgress = game;
   withoutUndo(() => useStore.setState((s) => ({ game, plan: resolvePlan(s.ownPlan, s.settings, game) })));
 }

@@ -31,9 +31,9 @@ export function readGameProgress(v: unknown): GameProgress | undefined {
   const levels: Record<string, number> = {};
   if (o.levels && typeof o.levels === 'object' && !Array.isArray(o.levels)) {
     for (const [k, n] of Object.entries(o.levels as Record<string, unknown>))
-      if (ID.test(k) && Number.isInteger(n) && (n as number) >= 0) levels[k] = n as number;
+      if (ID.test(k) && Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 1_000_000) levels[k] = n as number;
   }
-  return { game: o.game, research, unlocks, levels, at: typeof o.at === 'number' && Number.isFinite(o.at) ? o.at : 0 };
+  return { game: o.game, research, unlocks, levels, at: typeof o.at === 'number' && o.at >= 0 && o.at < 8.64e15 ? o.at : 0 };
 }
 
 const PUMPJACK = '_base_pumpjack_efficiency';
@@ -41,15 +41,25 @@ const MINING = '_base_mining_efficiency';
 
 /**
  * Level of an endless research: its first levels are separate research (`<id>_i`, `<id>_ii`, …) and the
- * endless one counts on from there.
+ * endless one counts on from there. Undefined when the game did not report the endless research (the mod could
+ * not read levels), so the level set by hand stays.
  */
-function endlessLevel(p: GameProgress, id: string): number {
+function endlessLevel(p: GameProgress, id: string): number | undefined {
+  if (!(id in p.levels)) return undefined;
   const done = new Set(p.research);
   const manual = ['_i', '_ii', '_iii', '_iv', '_v'].filter((s) => done.has(id + s)).length;
-  return manual + (p.levels[id] ?? 0);
+  return manual + p.levels[id];
 }
 
-export const gameResearchLevels = (p: GameProgress) => ({ pumpjack: endlessLevel(p, PUMPJACK), mining: endlessLevel(p, MINING) });
+/** Endless research levels the game reported (only those). */
+export function gameResearchLevels(p: GameProgress): { pumpjack?: number; mining?: number } {
+  const out: { pumpjack?: number; mining?: number } = {};
+  const pumpjack = endlessLevel(p, PUMPJACK);
+  const mining = endlessLevel(p, MINING);
+  if (pumpjack !== undefined) out.pumpjack = pumpjack;
+  if (mining !== undefined) out.mining = mining;
+  return out;
+}
 
 export interface GameLock {
   /** Recipes whose research is not done yet. */

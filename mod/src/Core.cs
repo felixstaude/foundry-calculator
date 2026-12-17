@@ -77,7 +77,7 @@ namespace ResearchSync
             Research = CleanIds(research);
             Unlocks = CleanIds(unlocks);
             Levels = (levels ?? Enumerable.Empty<KeyValuePair<string, int>>())
-                .Where(kv => kv.Key != null && Id.IsMatch(kv.Key) && kv.Value > 0 && kv.Value <= 1000000)
+                .Where(kv => kv.Key != null && Id.IsMatch(kv.Key) && kv.Value >= 0 && kv.Value <= 1000000)
                 .GroupBy(kv => kv.Key, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .OrderBy(kv => kv.Key, StringComparer.Ordinal)

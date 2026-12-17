@@ -105,7 +105,7 @@ namespace ResearchSync
                         object n = levelMethod.Invoke(levelMethod.IsStatic ? null : system, new[] { arg });
                         string id = Template.Identifier(template);
                         long value = Convert.ToInt64(n);
-                        if (id != null && value > 0 && value < 1000000)
+                        if (id != null && value >= 0 && value <= 1000000)
                         {
                             levels.Add(new KeyValuePair<string, int>(id, (int)value));
                         }
@@ -165,6 +165,11 @@ namespace ResearchSync
                     continue;
                 }
                 string name = m.Name.ToLowerInvariant();
+                // Only methods that read by their name (get…, is…, has…).
+                if (!name.StartsWith("get") && !name.StartsWith("is") && !name.StartsWith("has"))
+                {
+                    continue;
+                }
                 if (!name.Contains("research") && !name.Contains("endless"))
                 {
                     continue;
@@ -418,6 +423,11 @@ namespace ResearchSync
             }
             foreach (MethodInfo m in AccessTools.GetDeclaredMethods(manager))
             {
+                // Only getters (getAll…), never anything that could build or change the lists.
+                if (!m.Name.StartsWith("get", StringComparison.Ordinal))
+                {
+                    continue;
+                }
                 if (!m.IsStatic || m.GetParameters().Length != 0 || m.IsGenericMethod || !m.ReturnType.IsGenericType)
                 {
                     continue;
@@ -451,6 +461,67 @@ namespace ResearchSync
                 }
                 yield break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Name of the loaded world (save), found by reflection like the research API, so a mod code is used only for the
+    /// world it was entered in. Null when the game does not show it.
+    /// </summary>
+    internal static class World
+    {
+        private static MemberInfo member;
+        private static bool searched;
+
+        public static string Current()
+        {
+            if (!searched)
+            {
+                searched = true;
+                member = Find();
+                Plugin.Log("world name: " + (member != null ? $"{member.DeclaringType?.Name}.{member.Name}" : "not found"));
+            }
+            try
+            {
+                object v = member is FieldInfo f ? f.GetValue(null) : (member as PropertyInfo)?.GetValue(null);
+                string s = v as string;
+                return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static MemberInfo Find()
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+            var found = new List<MemberInfo>();
+            foreach (string typeName in new[] { "GameRoot", "GlobalStateManager", "SaveManager", "WorldManager" })
+            {
+                Type t = AccessTools.TypeByName(typeName);
+                if (t == null)
+                {
+                    continue;
+                }
+                found.AddRange(t.GetFields(flags).Where(f => f.FieldType == typeof(string)));
+                found.AddRange(t.GetProperties(flags).Where(p => p.PropertyType == typeof(string) && p.GetIndexParameters().Length == 0 && p.GetGetMethod(true) != null));
+            }
+            Plugin.Log("world name candidates: " + string.Join(", ", found.Select(m => $"{m.DeclaringType?.Name}.{m.Name}")));
+            string[] preferred = { "worldname", "currentworldname", "savegamename", "currentsavegamename", "savename", "worldfilename", "savegamefilename" };
+            foreach (string name in preferred)
+            {
+                MemberInfo m = found.FirstOrDefault(x => x.Name.ToLowerInvariant().TrimStart('_') == name);
+                if (m != null)
+                {
+                    return m;
+                }
+            }
+            return found.FirstOrDefault(x =>
+            {
+                string n = x.Name.ToLowerInvariant();
+                return (n.Contains("world") || n.Contains("savegame")) && n.Contains("name") && !n.Contains("default") && !n.Contains("path");
+            });
         }
     }
 

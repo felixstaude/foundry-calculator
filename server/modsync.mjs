@@ -78,45 +78,57 @@ export function addressKey(ip) {
   return `${groups.slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`;
 }
 
-/** Sliding-window counter per key. */
-export function windowCounter(limit, windowMs, now = Date.now) {
+/** The /48 network of an IPv6 address key (a site usually gets a whole /48); IPv4 keys stay as they are. */
+export const siteKey = (key) => (key.endsWith('::/64') ? `${key.split(':').slice(0, 3).join(':')}::/48` : key);
+
+/**
+ * Sliding-window counter per key. Only expired entries are ever dropped: when the table is full of live entries
+ * (someone cycling through many addresses), new keys count as over the limit instead of pushing old ones out.
+ */
+export function windowCounter(limit, windowMs, now = Date.now, maxKeys = 50_000) {
   const hits = new Map();
   const recent = (key) => (hits.get(key) ?? []).filter((t) => now() - t < windowMs);
+  const prune = () => {
+    for (const [k, list] of hits) if (!list.some((t) => now() - t < windowMs)) hits.delete(k);
+  };
   return {
-    full: (key) => recent(key).length >= limit,
+    full: (key) => (!hits.has(key) && hits.size >= maxKeys ? (prune(), hits.size >= maxKeys) : recent(key).length >= limit),
     any: (key) => recent(key).length > 0,
     add: (key) => {
+      if (!hits.has(key) && hits.size >= maxKeys) {
+        prune();
+        if (hits.size >= maxKeys) return;
+      }
       const list = recent(key);
       list.push(now());
       hits.set(key, list);
-      if (hits.size > 50_000) for (const k of [...hits.keys()].slice(0, 10_000)) hits.delete(k);
     },
   };
 }
 
-const sameReport = (a, b) =>
-  !!a && !!b && JSON.stringify({ ...a, at: 0 }) === JSON.stringify({ ...b, at: 0 });
-
 /**
- * Handles POST /api/mod/research. `hub.readKey(code, key)` reads a group key (null: no such group),
- * `hub.setKey(code, key, value)` writes one and tells the group's open clients.
+ * Handles POST /api/mod/research. `hub.setKey(code, key, value)` writes one key and tells the group's open clients
+ * (null: no such group, false: the group is full).
  * Returns [status, body].
  */
 export function createModSync(
   store,
   hub,
-  { now = Date.now, maxMisses = 10, missWindowMs = 600_000, minIntervalMs = 2000, maxGlobalMisses = 1000 } = {},
+  { now = Date.now, maxMisses = 10, maxSiteMisses = 50, missWindowMs = 600_000, minIntervalMs = 2000, maxGlobalMisses = 1000, maxKeys = 50_000 } = {},
 ) {
-  const misses = windowCounter(maxMisses, missWindowMs, now);
+  const misses = windowCounter(maxMisses, missWindowMs, now, maxKeys);
+  // The same per IPv6 /48, so cycling through the /64s of one site does not reset the count.
+  const siteMisses = windowCounter(maxSiteMisses, missWindowMs, now, maxKeys);
   // Guessing from many addresses: once there are many unknown codes per hour overall, an address with any miss
   // in its window gets no further lookup.
   const globalMisses = windowCounter(maxGlobalMisses, 3_600_000, now);
-  const requests = windowCounter(60, 60_000, now);
+  const requests = windowCounter(60, 60_000, now, maxKeys);
   const lastWrite = new Map();
 
   function report(address, raw) {
     const ip = addressKey(address);
-    if (requests.full(ip) || misses.full(ip)) return [429, { error: 'rate_limited' }];
+    const site = siteKey(ip);
+    if (requests.full(ip) || misses.full(ip) || siteMisses.full(site)) return [429, { error: 'rate_limited' }];
     if (globalMisses.full('*') && misses.any(ip)) return [429, { error: 'rate_limited' }];
     requests.add(ip);
     let body;
@@ -130,17 +142,18 @@ export function createModSync(
     const row = store.modGroup.get(parsed.code);
     if (!row) {
       misses.add(ip);
+      siteMisses.add(site);
       globalMisses.add('*');
       return [404, { error: 'unknown_code' }];
     }
     const t = now();
     if (lastWrite.has(parsed.code) && t - lastWrite.get(parsed.code) < minIntervalMs) return [429, { error: 'too_often' }];
     lastWrite.set(parsed.code, t);
-    if (lastWrite.size > 50_000) lastWrite.clear();
-    const value = { ...parsed.value, at: t };
-    const current = hub.readKey(row.code, GAME_KEY);
-    if (current === null) return [404, { error: 'unknown_code' }];
-    if (!sameReport(current, value)) hub.setKey(row.code, GAME_KEY, value);
+    if (lastWrite.size > 50_000) for (const [k, w] of lastWrite) if (t - w >= minIntervalMs) lastWrite.delete(k);
+    // Written every time (also unchanged), so `at` says when the game last reported; the mod only sends on changes.
+    const written = hub.setKey(row.code, GAME_KEY, { ...parsed.value, at: t });
+    if (written === null) return [404, { error: 'unknown_code' }];
+    if (!written) return [413, { error: 'group_full' }];
     store.modUsed.run(t, parsed.code);
     return [200, { ok: true }];
   }
@@ -153,7 +166,7 @@ export function createModSync(
     }
     if (op === 'new') {
       store.modDelete.run(groupCode);
-      const code = newModCode((c) => !!store.modGroup.get(c));
+      const code = newModCode((c) => !!store.modGroup.get(c) || !!store.get.get(c));
       store.modInsert.run(code, groupCode, now());
       return code;
     }

@@ -39,21 +39,27 @@ namespace ResearchSync
         }
     }
 
-    /// <summary>The mod code, kept in a small file in the game's user data folder (never in a world or mod setting).</summary>
+    /// <summary>
+    /// The mod code and the world it was entered in, kept in a small file in the game's user data folder
+    /// (never in a world or mod setting). Line 1: code, line 2: world name (may be empty).
+    /// </summary>
     internal static class CodeFile
     {
         private static string PathOf() => Path.Combine(Application.persistentDataPath, Plugin.Name, "modcode.txt");
 
-        public static string Load()
+        public static string Load(out string world)
         {
+            world = null;
             try
             {
                 string file = PathOf();
-                if (!File.Exists(file) || new FileInfo(file).Length > 64)
+                if (!File.Exists(file) || new FileInfo(file).Length > 1024)
                 {
                     return null;
                 }
-                return ModCode.Normalize(File.ReadAllText(file).Trim());
+                string[] lines = File.ReadAllText(file).Split('\n');
+                world = lines.Length > 1 && lines[1].Trim().Length > 0 ? lines[1].Trim() : null;
+                return ModCode.Normalize(lines[0].Trim());
             }
             catch (Exception)
             {
@@ -61,7 +67,7 @@ namespace ResearchSync
             }
         }
 
-        public static void Save(string code)
+        public static void Save(string code, string world)
         {
             try
             {
@@ -75,7 +81,8 @@ namespace ResearchSync
                     return;
                 }
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
-                File.WriteAllText(file, code);
+                string w = (world ?? "").Replace("\r", " ").Replace("\n", " ");
+                File.WriteAllText(file, code + "\n" + (w.Length > 200 ? w.Substring(0, 200) : w));
             }
             catch (Exception e)
             {
@@ -96,6 +103,10 @@ namespace ResearchSync
 
         private ResearchReader reader;
         private string code;
+        /// <summary>World the code was entered in (null: unknown, then the code applies to every world).</summary>
+        private string codeWorld;
+        /// <summary>The loaded world is another one than the code was entered in: nothing is sent until Connect.</summary>
+        private bool otherWorld;
         private string input = "";
         private bool windowOpen;
         private bool cursorTaken;
@@ -121,7 +132,7 @@ namespace ResearchSync
 
         private void Awake()
         {
-            code = CodeFile.Load();
+            code = CodeFile.Load(out codeWorld);
             input = code ?? "";
             status = code == null ? Text.NoCode : "";
         }
@@ -134,9 +145,15 @@ namespace ResearchSync
             lastSent = null;
             lastState = null;
             nextPoll = Time.realtimeSinceStartup + 5f;
+            string world = World.Current();
+            otherWorld = code != null && codeWorld != null && world != null && world != codeWorld;
             if (!reader.CanRead)
             {
                 status = Text.CannotRead;
+            }
+            else if (otherWorld)
+            {
+                status = string.Format(Text.OtherWorld, codeWorld);
             }
         }
 
@@ -147,10 +164,6 @@ namespace ResearchSync
                 if (UnityEngine.Input.GetKeyDown(Config.Input.openKey.value) && !windowOpen && !GlobalStateManager.IsInputFieldFocused())
                 {
                     SetWindow(true);
-                }
-                else if (windowOpen && UnityEngine.Input.GetKeyDown(KeyCode.Escape))
-                {
-                    SetWindow(false);
                 }
                 if (Time.realtimeSinceStartup >= nextPoll)
                 {
@@ -203,7 +216,7 @@ namespace ResearchSync
         /// <summary>Reads the research state and sends it when it changed (or always when forced).</summary>
         private void Poll(bool force)
         {
-            if (code == null || sending || reader == null || !reader.CanRead)
+            if (code == null || sending || reader == null || !reader.CanRead || otherWorld)
             {
                 return;
             }
@@ -284,7 +297,9 @@ namespace ResearchSync
                 return;
             }
             code = normalized;
-            CodeFile.Save(code);
+            codeWorld = World.Current();
+            otherWorld = false;
+            CodeFile.Save(code, codeWorld);
             lastSent = null;
             notBefore = 0;
             status = Text.Saved;
@@ -295,7 +310,9 @@ namespace ResearchSync
         {
             code = null;
             input = "";
-            CodeFile.Save(null);
+            codeWorld = null;
+            otherWorld = false;
+            CodeFile.Save(null, null);
             lastSent = null;
             status = Text.NoCode;
         }
@@ -326,7 +343,7 @@ namespace ResearchSync
             GUILayout.EndHorizontal();
             if (code != null)
             {
-                GUILayout.Label(string.Format(Text.Connected, ModCode.Format(code)));
+                GUILayout.Label(string.Format(Text.Connected, ModCode.Format(code)) + (codeWorld != null ? $" ({codeWorld})" : ""));
             }
             GUILayout.Space(4);
             GUILayout.Label(status);
@@ -340,7 +357,7 @@ namespace ResearchSync
             {
                 Connect(input);
             }
-            GUI.enabled = code != null && !sending;
+            GUI.enabled = code != null && !sending && !otherWorld;
             if (GUILayout.Button(Text.SendNow))
             {
                 notBefore = 0;
@@ -391,6 +408,9 @@ namespace ResearchSync
         public static string TooOften => De ? "Zu viele Anfragen, versuche es gleich wieder." : "Too many requests, trying again shortly.";
         public static string Rejected => De ? "Die Website hat die Daten abgelehnt (siehe Player.log)." : "The website refused the data (see Player.log).";
         public static string NetworkError => De ? "Website nicht erreichbar, versuche es später wieder." : "Website not reachable, trying again later.";
+        public static string OtherWorld => De
+            ? "Der Mod-Code gehört zur Welt \"{0}\". Für diese Welt nichts gesendet: Verbinden klicken, um hierher zu wechseln."
+            : "The mod code belongs to world \"{0}\". Nothing sent for this world: click Connect to switch to it.";
         public static string CannotRead => De
             ? "Forschungsstand kann nicht gelesen werden (Spiel-Update?). Details in Player.log."
             : "Cannot read the research state (game update?). Details in Player.log.";

@@ -34,7 +34,7 @@ internal static class Program
             new[] { "_base_u" },
             new[] { new KeyValuePair<string, int>("_base_pumpjack_efficiency", 3), new KeyValuePair<string, int>("bad id", 1), new KeyValuePair<string, int>("_base_zero", 0) });
         string json = state.ToJson("0123456789");
-        Check(json == "{\"code\":\"0123456789\",\"game\":\"0.6.0.29665\",\"research\":[\"_base_a\",\"_base_b\"],\"unlocks\":[\"_base_u\"],\"levels\":{\"_base_pumpjack_efficiency\":3}}", "json: sorted, unique, unsafe ids left out\n     " + json);
+        Check(json == "{\"code\":\"0123456789\",\"game\":\"0.6.0.29665\",\"research\":[\"_base_a\",\"_base_b\"],\"unlocks\":[\"_base_u\"],\"levels\":{\"_base_pumpjack_efficiency\":3,\"_base_zero\":0}}", "json: sorted, unique, unsafe ids left out, level 0 kept\n     " + json);
         Check(new ResearchState("1.0\"", new string[0], null, null).Game == "unknown", "unsafe version replaced");
         bool threw = false;
         try
@@ -46,7 +46,7 @@ internal static class Program
             threw = true;
         }
         Check(threw, "invalid code never goes into the json");
-        Check(state.Fingerprint() == new ResearchState("0.6.0.29665", new[] { "_base_a", "_base_b" }, new[] { "_base_u" }, new[] { new KeyValuePair<string, int>("_base_pumpjack_efficiency", 3) }).Fingerprint(), "fingerprint ignores order and duplicates");
+        Check(state.Fingerprint() == new ResearchState("0.6.0.29665", new[] { "_base_a", "_base_b" }, new[] { "_base_u" }, new[] { new KeyValuePair<string, int>("_base_zero", 0), new KeyValuePair<string, int>("_base_pumpjack_efficiency", 3), new KeyValuePair<string, int>("_base_neg", -1) }).Fingerprint(), "fingerprint ignores order and duplicates");
 
         Check(SendResults.FromStatus(200, false) == SendResult.Ok, "200 ok");
         Check(SendResults.FromStatus(404, false) == SendResult.UnknownCode, "404 unknown code");

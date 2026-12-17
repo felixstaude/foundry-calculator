@@ -12,7 +12,8 @@ Efficiency levels from the game.
 3. In a running game press **Numpad 0** (changeable in the main menu under Mods), enter the 10 digit mod code or click
    **Paste**, then **Connect**.
 
-The mod checks the research state every 20 seconds and sends it when it changed; **Send now** sends at once. On the
+The mod checks the research state every 20 seconds and sends it when it changed; **Send now** sends at once. While the
+window is open, typed digits also reach the game (hotbar), close it with **Close**. On the
 website the research section of the machine settings gets **Plan by the game's research** (on by default, a shared
 setting that a single factory may switch off). Locked recipes show a lock in the recipes tab and in the codex, locked
 machines are greyed out in the machine choice.
@@ -28,14 +29,19 @@ The mod is public and the endpoint is on the internet, so both sides assume the 
 - **Strict server checks** (`server/modsync.mjs`): JSON only, at most 64 KB, exactly the fields `code`, `game`,
   `research`, `unlocks`, `levels`; ids only from `A-Z a-z 0-9 _ . : -` (at most 100 characters, 3000 ids), levels
   whole numbers. Anything else is refused as a whole.
-- **Limits:** 10 unknown mod codes per address and 10 minutes, then that address is blocked for the window; 60 requests
-  per address and minute; one write per mod code every 2 seconds; unchanged reports are not written.
+- **Limits:** 10 unknown mod codes per address (IPv6: per /64) and 50 per IPv6 /48 in 10 minutes, then that
+  address is blocked for the window; past 1000 unknown codes per hour overall, an address with any miss gets no
+  further try; 60 requests per address and minute; one write per mod code every 2 seconds; a few new mod codes per
+  connection and minute. The limit tables only drop expired entries, so cycling addresses cannot flush them. Mod codes
+  and group codes never take the same value. A report that would make the group too large is refused.
 - **The website only reads ids and numbers** from that key (`src/core/gameProgress.ts` checks the shape again) and
   renders them as text. Nothing from the game is ever run or inserted as HTML.
 - **The mod talks to one fixed HTTPS address** (`Plugin.Endpoint`, no setting can change it), follows no redirects,
   never reads the answer body (only the status code), and builds its JSON only from ids that match the same character
-  set (`src/Core.cs`). It only calls reading game methods, changes nothing in the game and writes one file: the mod
-  code in `<user data>/ResearchSync/modcode.txt`.
+  set (`src/Core.cs`). It only calls game methods whose names read (`get…`, `is…`, `has…`), changes nothing in the
+  game and writes one file: the mod code and the world it belongs to in `<user data>/ResearchSync/modcode.txt`.
+- **One world per code:** the code remembers the world it was entered in. Another world (a test save, a new game)
+  sends nothing until you click Connect there, so it cannot overwrite the group's state by accident.
 
 ## How it reads the research
 

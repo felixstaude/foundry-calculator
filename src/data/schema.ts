@@ -62,6 +62,8 @@ export const logisticsFileSchema = z.object({
         id: z.string(),
         name: z.string(),
         outputs: z.array(z.object({ itemId: z.string(), perMinute: z.number().positive() })),
+        /** Building class, e.g. "DroneMiner", "PipeIntake" (liquid intake), "Pumpjack". */
+        type: z.string().optional(),
         /** Base output at research level 0. Default: "pumpjack" for ids containing "pumpjack", else "mining". */
         research: z.enum(['mining', 'pumpjack']).optional(),
         /** Core mining: fracking liquid per miner and minute, per mined item. */

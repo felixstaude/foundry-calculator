@@ -30,6 +30,24 @@ describe('group document', () => {
     expect(merged.settings.disabledRecipes).toEqual(['r1', 'r2']);
   });
 
+  it('keeps both targets when two people add one at the same time', () => {
+    const w = ws();
+    const base = encodeWorkspace(w);
+    const f = w.factories[0];
+    const add = (itemId: string) =>
+      diffDocs(base, encodeWorkspace({ ...w, factories: [{ ...f, plan: { ...f.plan, targets: [...f.plan.targets, { itemId, rate: 5 }] } }, w.factories[1]] }));
+    const merged = decodeWorkspace(applyOps(applyOps(base, add('gear')), add('wire')));
+    expect(merged.factories[0].plan.targets.map((t) => t.itemId).sort()).toEqual(['gear', 'plate', 'wire']);
+  });
+
+  it('reads targets of documents written before per-target keys', () => {
+    const w = ws();
+    const id = w.factories[0].id;
+    const doc = Object.fromEntries(Object.entries(encodeWorkspace(w)).filter(([k]) => !k.startsWith(`f|${id}|t|`)));
+    doc[`f|${id}|p|targets`] = [{ itemId: 'plate', rate: 30 }];
+    expect(decodeWorkspace(doc).factories[0].plan.targets).toEqual([{ itemId: 'plate', rate: 30 }]);
+  });
+
   it('a factory without name (deleted) disappears', () => {
     const w = ws();
     const id = w.factories[1].id;

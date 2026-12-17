@@ -1,0 +1,24 @@
+name: Game mod
+
+on:
+  push:
+    branches: [main]
+    paths: ['mod/**', '.github/workflows/mod.yml']
+  pull_request:
+    paths: ['mod/**', '.github/workflows/mod.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  # Compiles the mod without the game (Unity reference assemblies + stand-ins for the game types) and tests the
+  # game-independent parts. The real mod DLL is built against an installed FOUNDRY (mod/build.sh).
+  mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build mod/src/ResearchSync.csproj -c Release -p:CheckBuild=true -warnaserror
+      - run: dotnet run --project mod/tests

@@ -1,3 +1,4 @@
+import { gameResearchLevels, type GameProgress } from './gameProgress';
 import type { Plan } from './plan';
 
 /**
@@ -17,6 +18,7 @@ export type Settings = Pick<
   | 'research'
   | 'coreMining'
   | 'roundMachines'
+  | 'ignoreGame'
 >;
 
 export const SETTING_FIELDS = [
@@ -31,6 +33,7 @@ export const SETTING_FIELDS = [
   'research',
   'coreMining',
   'roundMachines',
+  'ignoreGame',
 ] as const satisfies readonly (keyof Settings)[];
 
 export const emptySettings = (): Settings => ({
@@ -51,7 +54,7 @@ export type Overrides = FlatSettings;
  * Flat keys:
  *  d:<recipe> disabled normal recipe · a:<recipe> enabled alternative · t:<tag> machine per tag ·
  *  m:<recipe> machine per recipe · n:<item> miner per item · hand · belt · pipe · core · round ·
- *  rm (Mining Efficiency level) · rp (Pumpjack Efficiency level).
+ *  rm (Mining Efficiency level) · rp (Pumpjack Efficiency level) · nogame (plan freely, not by the game's research).
  * Absent entries are left out, so two flat maps compare entry by entry.
  */
 export function flattenSettings(s: Partial<Settings>): FlatSettings {
@@ -68,6 +71,7 @@ export function flattenSettings(s: Partial<Settings>): FlatSettings {
   if (s.roundMachines) out.round = true;
   if (s.research?.mining) out.rm = s.research.mining;
   if (s.research?.pumpjack) out.rp = s.research.pumpjack;
+  if (s.ignoreGame) out.nogame = true;
   return out;
 }
 
@@ -93,6 +97,7 @@ export function unflattenSettings(flat: FlatSettings): Settings {
     else if (key === 'round') s.roundMachines = true;
     else if (key === 'rm' && typeof v === 'number') research.mining = v;
     else if (key === 'rp' && typeof v === 'number') research.pumpjack = v;
+    else if (key === 'nogame') s.ignoreGame = true;
   }
   if (alts.length) s.enabledAlternatives = alts;
   if (Object.keys(miners).length) s.minerByItem = miners;
@@ -128,9 +133,20 @@ export const pickSettings = (p: Partial<Plan>): Settings => {
 export const effectiveSettings = (shared: Settings, overrides: Overrides | undefined): Settings =>
   overrides && Object.keys(overrides).length ? unflattenSettings(applyFlat(flattenSettings(shared), overrides)) : shared;
 
-/** The plan the solver and views use: the factory's own fields plus its effective settings. */
-export function resolvePlan(plan: Plan, shared: Settings): Plan {
-  return { ...plan, ...emptySettingsFields(), ...effectiveSettings(shared, plan.overrides) };
+/**
+ * The plan the solver and views use: the factory's own fields plus its effective settings. With the group's game
+ * progress (and the factory not set to plan freely) the plan follows the game: `game` is set, and the endless
+ * research levels come from the game.
+ */
+export function resolvePlan(plan: Plan, shared: Settings, game?: GameProgress): Plan {
+  const settings = effectiveSettings(shared, plan.overrides);
+  const out: Plan = { ...plan, ...emptySettingsFields(), ...settings, game: undefined };
+  if (game && !settings.ignoreGame) {
+    out.game = game;
+    const levels = gameResearchLevels(game);
+    if (Object.keys(levels).length) out.research = { ...out.research, ...levels };
+  }
+  return out;
 }
 
 /** Undefined for every setting field, so a resolved plan has no stale per-factory value left. */
@@ -139,6 +155,7 @@ const emptySettingsFields = () => Object.fromEntries(SETTING_FIELDS.map((k) => [
 /** A factory plan as stored: own fields only, settings live in `shared` and `overrides`. */
 export function stripSettings(plan: Plan): Plan {
   const out = { ...plan, ...emptySettings() } as Record<string, unknown>;
+  delete out.game;
   for (const k of SETTING_FIELDS) if (!(k in emptySettings())) delete out[k];
   return out as unknown as Plan;
 }

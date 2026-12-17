@@ -1,10 +1,9 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { resolvePlan } from '../core/settings';
 import { createFactory, type Factory } from '../state/factories';
 import { rebaseHistory } from '../state/history';
-import { syncedFactories, useStore, withoutUndo, type AppState } from '../state/store';
-import { applyOps, decodeWorkspace, diffDocs, encodeWorkspace, normalizeCode, rebaseSnapshot, type Doc, type Op } from './codec';
+import { resolveActive, setGameProgress, syncedFactories, useStore, withoutUndo, type AppState } from '../state/store';
+import { applyOps, decodeWorkspace, diffDocs, encodeWorkspace, gameOf, normalizeCode, rebaseSnapshot, withoutGameKeys, type Doc, type Op } from './codec';
 
 /** Groups need the sync server; the GitHub Pages build has none. */
 export const GROUPS_ENABLED = import.meta.env.VITE_GROUPS === '1';
@@ -18,6 +17,8 @@ interface GroupUi {
   active?: string;
   status: GroupStatus;
   peers: number;
+  /** Mod code of the open group for the game mod (write-only access to the research state); null: none. */
+  modCode?: string | null;
 }
 
 export const useGroups = create<GroupUi>()(
@@ -67,7 +68,7 @@ function showWorkspace(doc: Doc, opts: { ops?: readonly Op[]; activeId?: string 
       settings,
       activeId: active.id,
       ownPlan: active.plan,
-      plan: active.plan === s.ownPlan && settings === s.settings ? s.plan : resolvePlan(active.plan, settings),
+      plan: active.plan === s.ownPlan && settings === s.settings ? s.plan : resolveActive(active.plan, settings),
       history,
     }),
   );
@@ -96,8 +97,9 @@ class Connection {
     this.server = cached?.server ?? {};
     this.pending = cached?.pending ?? [];
     this.nextId = Math.max(0, ...this.pending.map((b) => b.id)) + 1;
-    this.view = this.pending.reduce((d, b) => applyOps(d, b.ops), this.server);
-    showWorkspace(this.view, { activeId: cachedActive(code) });
+    const start = this.pending.reduce((d, b) => applyOps(d, b.ops), this.server);
+    setGameProgress(gameOf(start));
+    showWorkspace(withoutGameKeys(start), { activeId: cachedActive(code) });
     this.view = encodeWorkspace(workspaceOf(useStore.getState()));
     // Keep the start state (e.g. a new group's seed) even if the server is not reached before a reload.
     if (seeded) this.cache();
@@ -159,6 +161,7 @@ class Connection {
       this.retry = 500;
       useGroups.setState({ status: 'online' });
       for (const b of this.pending) this.send(b);
+      this.ws?.send(JSON.stringify({ t: 'modcode' }));
       this.refresh();
     } else if (m.t === 'ops') {
       this.collect();
@@ -172,6 +175,8 @@ class Connection {
         this.pending.splice(i, 1);
         this.cache();
       }
+    } else if (m.t === 'modcode') {
+      useGroups.setState({ modCode: typeof m.code === 'string' && /^\d{10}$/.test(m.code) ? m.code : null });
     } else if (m.t === 'peers') {
       useGroups.setState({ peers: m.n as number });
     } else if (m.t === 'error') {
@@ -189,7 +194,9 @@ class Connection {
 
   /** Shows server state + own pending edits. */
   private refresh(ops?: readonly Op[]) {
-    const view = this.pending.reduce((d, b) => applyOps(d, b.ops), this.server);
+    const full = this.pending.reduce((d, b) => applyOps(d, b.ops), this.server);
+    setGameProgress(gameOf(full));
+    const view = withoutGameKeys(full);
     if (diffDocs(this.view, view).length > 0) showWorkspace(view, { ops });
     this.view = encodeWorkspace(workspaceOf(useStore.getState()));
     this.cache();
@@ -205,6 +212,11 @@ class Connection {
         // Storage full or unavailable: the server still has the group.
       }
     }, 500);
+  }
+
+  /** Asks the server for a new mod code (ends the old one) or to remove it. */
+  modCode(op: 'new' | 'revoke') {
+    if (this.joined && this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify({ t: 'modcode', op }));
   }
 
   close() {
@@ -237,6 +249,9 @@ const saveActive = (code: string, id: string) => localStorage.setItem(activeKey(
 
 let conn: Connection | undefined;
 
+/** New mod code for the open group (the old one stops working) or none ('revoke'). */
+export const changeModCode = (op: 'new' | 'revoke') => conn?.modCode(op);
+
 /** Opens a group: the local factories are put aside and the group's are shown and synced. */
 export function openGroup(code: string, seed?: Doc) {
   if (conn?.code === code) return;
@@ -245,7 +260,7 @@ export function openGroup(code: string, seed?: Doc) {
   const s = useStore.getState();
   if (!s.localStash) useStore.setState({ localStash: { factories: syncedFactories(s), activeId: s.activeId, settings: s.settings } });
   withoutUndo(() => useStore.setState({ history: {} }));
-  useGroups.setState((g) => ({ active: code, groups: [code, ...g.groups.filter((c) => c !== code)], status: 'connecting', peers: 0 }));
+  useGroups.setState((g) => ({ active: code, groups: [code, ...g.groups.filter((c) => c !== code)], status: 'connecting', peers: 0, modCode: undefined }));
   const cached = readCache(code);
   conn = new Connection(code, cached ?? (seed ? { server: seed, pending: [] } : undefined), !cached && !!seed);
 }
@@ -255,7 +270,8 @@ export function openLocal() {
   conn?.close();
   conn = undefined;
   const stash = useStore.getState().localStash;
-  useGroups.setState({ active: undefined, status: 'offline', peers: 0 });
+  useGroups.setState({ active: undefined, status: 'offline', peers: 0, modCode: undefined });
+  setGameProgress(undefined);
   if (!stash) return;
   const active = stash.factories.find((f) => f.id === stash.activeId) ?? stash.factories[0];
   withoutUndo(() =>
@@ -264,7 +280,7 @@ export function openLocal() {
       activeId: active.id,
       settings: stash.settings,
       ownPlan: active.plan,
-      plan: resolvePlan(active.plan, stash.settings),
+      plan: resolveActive(active.plan, stash.settings),
       history: {},
       localStash: undefined,
     }),

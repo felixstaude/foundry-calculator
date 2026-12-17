@@ -1,3 +1,4 @@
+import type { GameProgress } from './gameProgress';
 import type { ItemId, MachineId, RecipeId, Tag } from './model';
 import type { Overrides } from './settings';
 
@@ -47,6 +48,13 @@ export interface Plan {
    * the setting fields above then hold the resolved values in the plan the views and the solver get.
    */
   overrides?: Overrides;
+  /** Shared setting: plan freely instead of following the game's research state (group with the game mod). */
+  ignoreGame?: boolean;
+  /**
+   * Research state of the group's game when the plan follows it. Only in the resolved plan (never stored or shared):
+   * locked recipes and buildings are left out.
+   */
+  game?: GameProgress;
 }
 
 export const emptyPlan = (): Plan => ({
@@ -58,7 +66,15 @@ export const emptyPlan = (): Plan => ({
   allowHandCrafting: false,
 });
 
-/** Whether a recipe may run: normal recipes unless disabled, alternatives only when enabled. */
-export function isRecipeEnabled(plan: Pick<Plan, 'disabledRecipes' | 'enabledAlternatives'>, recipe: { id: RecipeId; alternative?: boolean }): boolean {
+/**
+ * Whether a recipe may run: normal recipes unless disabled, alternatives only when enabled.
+ * With a game lock (plan follows the game), recipes whose research is not done never run.
+ */
+export function isRecipeEnabled(
+  plan: Pick<Plan, 'disabledRecipes' | 'enabledAlternatives'>,
+  recipe: { id: RecipeId; alternative?: boolean },
+  lock?: { recipes: ReadonlySet<RecipeId> },
+): boolean {
+  if (lock?.recipes.has(recipe.id)) return false;
   return recipe.alternative ? (plan.enabledAlternatives ?? []).includes(recipe.id) : !plan.disabledRecipes.includes(recipe.id);
 }

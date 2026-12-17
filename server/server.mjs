@@ -7,6 +7,7 @@ import { randomInt } from 'node:crypto';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
+import { addressKey, createModSync, MAX_BODY as MAX_MOD_BODY, siteKey, windowCounter } from './modsync.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 const PORT = Number(process.env.PORT ?? 3200);
@@ -34,6 +35,12 @@ export function openDb(file) {
       seq INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       accessed_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mod_codes (
+      mod_code TEXT PRIMARY KEY,
+      group_code TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      used_at INTEGER
     );`);
   return {
     get: db.prepare('SELECT doc, seq FROM groups WHERE code = ?'),
@@ -41,6 +48,13 @@ export function openDb(file) {
     save: db.prepare('UPDATE groups SET doc = ?, seq = ?, accessed_at = ? WHERE code = ?'),
     touch: db.prepare('UPDATE groups SET accessed_at = ? WHERE code = ?'),
     expire: db.prepare('DELETE FROM groups WHERE accessed_at < ?'),
+    // Mod codes (see modsync.mjs): one per group, write-only access to the game state key.
+    modGroup: db.prepare('SELECT group_code AS code FROM mod_codes WHERE mod_code = ?'),
+    modOf: db.prepare('SELECT mod_code FROM mod_codes WHERE group_code = ?'),
+    modInsert: db.prepare('INSERT INTO mod_codes (mod_code, group_code, created_at) VALUES (?, ?, ?)'),
+    modDelete: db.prepare('DELETE FROM mod_codes WHERE group_code = ?'),
+    modUsed: db.prepare('UPDATE mod_codes SET used_at = ? WHERE mod_code = ?'),
+    modOrphans: db.prepare('DELETE FROM mod_codes WHERE group_code NOT IN (SELECT code FROM groups)'),
     close: () => db.close(),
   };
 }
@@ -78,11 +92,19 @@ export function newCode(exists) {
 
 // ---------- Live groups ----------
 
-export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs = 600_000 } = {}) {
-  // Guessing codes: after `maxMisses` unknown codes per IP in the window, joins from that IP are refused.
-  const misses = new Map();
-  const blocked = (ip) => (misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs).length >= maxMisses;
-  const miss = (ip) => misses.set(ip, [...(misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs), now()]);
+export function createHub(store, { now = Date.now, maxMisses = 20, maxSiteMisses = 60, maxGlobalMisses = 1000, missWindowMs = 600_000 } = {}) {
+  // Guessing codes: after `maxMisses` unknown codes per address (IPv6 /64) or `maxSiteMisses` per IPv6 /48 in the
+  // window, joins from there are refused; past `maxGlobalMisses` per hour overall, an address with any miss gets no
+  // further try. The tables only drop expired entries (see windowCounter).
+  const misses = windowCounter(maxMisses, missWindowMs, now);
+  const siteMisses = windowCounter(maxSiteMisses, missWindowMs, now);
+  const globalMisses = windowCounter(maxGlobalMisses, 3_600_000, now);
+  const blocked = (ip) => misses.full(ip) || siteMisses.full(siteKey(ip)) || (globalMisses.full('*') && misses.any(ip));
+  const miss = (ip) => {
+    misses.add(ip);
+    siteMisses.add(siteKey(ip));
+    globalMisses.add('*');
+  };
 
   /** code -> { doc, seq, clients: Set<ws>, dirty, timer } */
   const live = new Map();
@@ -119,13 +141,52 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
   };
 
   function create(doc) {
-    const code = newCode((c) => !!store.get.get(c));
+    // Never equal to a mod code (both are 10 digits).
+    const code = newCode((c) => !!store.get.get(c) || !!store.modGroup?.get(c));
     const t = now();
     store.insert.run(code, JSON.stringify(doc), t, t);
     return code;
   }
 
+  /**
+   * Server-side write of one key (game mod sync); open clients get it as a normal op.
+   * null: no such group; false: the doc would get too large (nothing written).
+   */
+  function setKey(code, key, value) {
+    const g = load(code);
+    if (!g) return null;
+    const ops = [[key, value]];
+    const backup = g.doc[key];
+    applyOps(g.doc, ops);
+    if (Object.keys(g.doc).length > MAX_KEYS || docSize(g.doc) > MAX_DOC) {
+      applyOps(g.doc, [[key, backup === undefined ? null : backup]]);
+      if (g.clients.size === 0 && !g.dirty) live.delete(code);
+      return false;
+    }
+    g.seq++;
+    schedule(g);
+    for (const c of g.clients) send(c, { t: 'ops', seq: g.seq, ops });
+    return true;
+  }
+
+  let modCodes;
+  const setModCodes = (m) => (modCodes = m);
+
   function onMessage(ws, msg) {
+    if (msg.t === 'modcode') {
+      const g = ws.group;
+      if (!g || !modCodes) return send(ws, { t: 'error', error: 'not_joined' });
+      const op = msg.op === 'new' || msg.op === 'revoke' ? msg.op : 'get';
+      // A few changes per connection and minute are plenty.
+      ws.modChanges = (ws.modChanges ?? []).filter((t) => now() - t < 60_000);
+      if (op !== 'get' && ws.modChanges.length >= 10) return send(ws, { t: 'error', error: 'rate_limited' });
+      if (op !== 'get') ws.modChanges.push(now());
+      const code = modCodes.manage(g.code, op);
+      // Everyone in the group sees the current mod code (members already have full access to the group).
+      if (op === 'get') return send(ws, { t: 'modcode', code });
+      for (const c of g.clients) send(c, { t: 'modcode', code });
+      return;
+    }
     if (msg.t === 'join') {
       if (ws.group) leave(ws);
       if (blocked(ws.ip)) return send(ws, { t: 'error', error: 'rate_limited' });
@@ -167,8 +228,11 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
   const flushAll = () => {
     for (const g of [...live.values()]) flush(g);
   };
-  const expire = () => store.expire.run(now() - TTL_DAYS * 86_400_000);
-  return { create, onMessage, leave, flushAll, expire, live };
+  const expire = () => {
+    store.expire.run(now() - TTL_DAYS * 86_400_000);
+    store.modOrphans.run();
+  };
+  return { create, onMessage, leave, flushAll, expire, live, setKey, setModCodes };
 }
 
 // ---------- HTTP ----------
@@ -204,7 +268,8 @@ function serveStatic(req, res) {
 }
 
 const end = (res, status, body, type = 'text/plain; charset=utf-8') => {
-  res.writeHead(status, { 'content-type': type });
+  if (res.headersSent) return;
+  res.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
   res.end(body);
 };
 
@@ -225,6 +290,8 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
   mkdirSync(dataDir, { recursive: true });
   const store = openDb(join(dataDir, 'groups.db'));
   const hub = createHub(store);
+  const modSync = createModSync(store, hub);
+  hub.setModCodes(modSync);
   hub.expire();
   const expiry = setInterval(() => hub.expire(), 86_400_000);
   const canCreate = rateLimiter(30, 3_600_000);
@@ -257,6 +324,31 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
       });
       return;
     }
+    if (url.pathname === '/api/mod/research') {
+      if (req.method !== 'POST') return end(res, 405, JSON.stringify({ error: 'method' }), 'application/json');
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json'))
+        return end(res, 415, JSON.stringify({ error: 'content_type' }), 'application/json');
+      if (Number(req.headers['content-length'] ?? 0) > MAX_MOD_BODY)
+        return end(res, 413, JSON.stringify({ error: 'too_large' }), 'application/json');
+      let body = '';
+      let tooLarge = false;
+      req.setEncoding('utf8');
+      req.on('data', (c) => {
+        if (tooLarge) return;
+        body += c;
+        if (body.length > MAX_MOD_BODY) {
+          tooLarge = true;
+          end(res, 413, JSON.stringify({ error: 'too_large' }), 'application/json');
+          req.destroy();
+        }
+      });
+      req.on('end', () => {
+        if (tooLarge) return;
+        const [status, answer] = modSync.report(ipOf(req), body);
+        end(res, status, JSON.stringify(answer), 'application/json');
+      });
+      return;
+    }
     if (url.pathname.startsWith('/api/')) return end(res, 404, 'not found');
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'method not allowed');
     serveStatic(req, res);
@@ -264,7 +356,7 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
 
   const wss = new WebSocketServer({ server, path: '/api/ws', maxPayload: MAX_MESSAGE });
   wss.on('connection', (ws, req) => {
-    ws.ip = ipOf(req);
+    ws.ip = addressKey(ipOf(req));
     ws.alive = true;
     ws.on('pong', () => (ws.alive = true));
     ws.on('message', (data) => {

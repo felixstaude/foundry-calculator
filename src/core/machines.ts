@@ -1,3 +1,4 @@
+import { isMachineLocked, planLock } from './gameProgress';
 import { HAND_TAG, type GameData, type Machine, type Recipe } from './model';
 import type { Plan } from './plan';
 
@@ -12,20 +13,30 @@ export function machinesForRecipe(data: GameData, recipe: Recipe): Machine[] {
   return result;
 }
 
-/** The machine a recipe runs in under the given plan, or undefined if it cannot be built. */
+/**
+ * The machine a recipe runs in under the given plan, or undefined if it cannot be built.
+ * When the plan follows the game, machines the game has not unlocked yet are skipped (also a chosen one).
+ */
 export function machineFor(data: GameData, plan: Plan, recipe: Recipe): Machine | undefined {
-  const options = machinesForRecipe(data, recipe);
+  const lock = planLock(data, plan);
+  const options = machinesForRecipe(data, recipe).filter((m) => !isMachineLocked(lock, m));
   const override = plan.recipeMachine[recipe.id];
   const chosen = override ? options.find((m) => isMachine(m, override)) : undefined;
   if (chosen) return chosen;
 
   const tag = recipe.tags.find((t) => t !== HAND_TAG && data.machinesByTag.has(t));
-  if (tag) return defaultMachineForTag(data, plan, tag);
+  if (tag) {
+    const m = defaultMachineForTag(data, plan, tag);
+    if (m) return m;
+    // Every machine of the first tag is locked: another tag of the recipe may still have one.
+    return options.find((o) => !isHandMachine(o)) ?? options[0];
+  }
   return options[0];
 }
 
 export function defaultMachineForTag(data: GameData, plan: Plan, tag: string): Machine | undefined {
-  const list = data.machinesByTag.get(tag) ?? [];
+  const lock = planLock(data, plan);
+  const list = (data.machinesByTag.get(tag) ?? []).filter((m) => !isMachineLocked(lock, m));
   const picked = plan.tagMachine[tag];
   return list.find((m) => isMachine(m, picked)) ?? list[list.length - 1];
 }

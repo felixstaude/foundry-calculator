@@ -1,4 +1,5 @@
 import type { Messages } from '../i18n';
+import { planLock } from './gameProgress';
 import { minersFor } from './logistics';
 import { wholeMachines } from './machines';
 import { HAND_TAG, type GameData } from './model';
@@ -95,7 +96,7 @@ export function planSummary(
       .sort((a, b) => b.imported - a.imported)
       .map((b) => {
         const mined =
-          data.logistics && !plan.inputs.includes(b.itemId) ? minersFor(data.logistics, plan, b.itemId, b.imported) : undefined;
+          data.logistics && !plan.inputs.includes(b.itemId) ? minersFor(data.logistics, plan, b.itemId, b.imported, planLock(data, plan)) : undefined;
         const extra = mined ? ` (${num(built(mined.count))} × ${mined.miner.name})` : '';
         return `${num(b.imported)} ${itemName(data, b.itemId)}${extra}`;
       }),

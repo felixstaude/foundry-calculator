@@ -7,7 +7,7 @@ import { randomInt } from 'node:crypto';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
-import { addressKey, createModSync, MAX_BODY as MAX_MOD_BODY } from './modsync.mjs';
+import { addressKey, createModSync, MAX_BODY as MAX_MOD_BODY, siteKey, windowCounter } from './modsync.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 const PORT = Number(process.env.PORT ?? 3200);
@@ -92,11 +92,19 @@ export function newCode(exists) {
 
 // ---------- Live groups ----------
 
-export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs = 600_000 } = {}) {
-  // Guessing codes: after `maxMisses` unknown codes per IP in the window, joins from that IP are refused.
-  const misses = new Map();
-  const blocked = (ip) => (misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs).length >= maxMisses;
-  const miss = (ip) => misses.set(ip, [...(misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs), now()]);
+export function createHub(store, { now = Date.now, maxMisses = 20, maxSiteMisses = 60, maxGlobalMisses = 1000, missWindowMs = 600_000 } = {}) {
+  // Guessing codes: after `maxMisses` unknown codes per address (IPv6 /64) or `maxSiteMisses` per IPv6 /48 in the
+  // window, joins from there are refused; past `maxGlobalMisses` per hour overall, an address with any miss gets no
+  // further try. The tables only drop expired entries (see windowCounter).
+  const misses = windowCounter(maxMisses, missWindowMs, now);
+  const siteMisses = windowCounter(maxSiteMisses, missWindowMs, now);
+  const globalMisses = windowCounter(maxGlobalMisses, 3_600_000, now);
+  const blocked = (ip) => misses.full(ip) || siteMisses.full(siteKey(ip)) || (globalMisses.full('*') && misses.any(ip));
+  const miss = (ip) => {
+    misses.add(ip);
+    siteMisses.add(siteKey(ip));
+    globalMisses.add('*');
+  };
 
   /** code -> { doc, seq, clients: Set<ws>, dirty, timer } */
   const live = new Map();

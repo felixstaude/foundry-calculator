@@ -7,7 +7,8 @@ import type { Snapshot } from '../state/history';
  * A group workspace as a flat key/value document, so concurrent edits merge entry by entry (last write wins per key).
  *  s|<setting key>            shared setting (see core/settings.ts)
  *  f|<id>|name, kind, pos     factory tab; a factory exists while it has a name
- *  f|<id>|p|<field>           own plan field (targets, mode, powerSource, …) as JSON
+ *  f|<id>|t|<item>            target: [position, rate] or [position, rate, 'machines']
+ *  f|<id>|p|<field>           other own plan field (mode, powerSource, …) as JSON
  *  f|<id>|i|<item>            input item (true)
  *  f|<id>|l|<item>            supply limit per minute
  *  f|<id>|o|<setting key>     override; false stands for "absent in this factory"
@@ -22,13 +23,15 @@ export interface Workspace {
   factories: Factory[];
 }
 
-const SKIP = new Set<string>([...SETTING_FIELDS, 'overrides', 'inputs', 'limits']);
+const SKIP = new Set<string>([...SETTING_FIELDS, 'overrides', 'inputs', 'limits', 'targets']);
 
 const isDefault = (v: unknown) =>
   v === undefined || v === null || v === false || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && v !== null && Object.keys(v).length === 0);
 
 function encodePlan(doc: Doc, prefix: string, plan: Plan) {
   for (const [k, v] of Object.entries(plan)) if (!SKIP.has(k) && !isDefault(v)) doc[`${prefix}p|${k}`] = v as Json;
+  // One key per target, so two people adding targets at the same time both keep theirs.
+  plan.targets.forEach((t, pos) => (doc[`${prefix}t|${t.itemId}`] = t.unit === 'machines' ? [pos, t.rate, 'machines'] : [pos, t.rate]));
   for (const item of plan.inputs) doc[`${prefix}i|${item}`] = true;
   for (const [item, v] of Object.entries(plan.limits ?? {})) doc[`${prefix}l|${item}`] = v;
   for (const [k, v] of Object.entries(plan.overrides ?? {})) doc[`${prefix}o|${k}`] = v === null ? false : v;
@@ -52,6 +55,7 @@ interface Partial_ {
   pos: number;
   kind?: 'assembly';
   plan: Record<string, unknown>;
+  targets: { pos: number; itemId: string; rate: number; machines: boolean }[];
   inputs: string[];
   limits: Record<string, number>;
   overrides: FlatSettings;
@@ -62,7 +66,7 @@ export function decodeWorkspace(doc: Doc): Workspace {
   const byId = new Map<string, Partial_>();
   const get = (id: string) => {
     let f = byId.get(id);
-    if (!f) byId.set(id, (f = { pos: 0, plan: {}, inputs: [], limits: {}, overrides: {} }));
+    if (!f) byId.set(id, (f = { pos: 0, plan: {}, targets: [], inputs: [], limits: {}, overrides: {} }));
     return f;
   };
   for (const [key, v] of Object.entries(doc)) {
@@ -80,6 +84,8 @@ export function decodeWorkspace(doc: Doc): Workspace {
     else if (rest === 'pos' && typeof v === 'number') f.pos = v;
     else if (rest === 'kind' && v === 'assembly') f.kind = v;
     else if (rest.startsWith('p|')) f.plan[rest.slice(2)] = v;
+    else if (rest.startsWith('t|') && Array.isArray(v) && typeof v[0] === 'number' && typeof v[1] === 'number')
+      f.targets.push({ pos: v[0], itemId: rest.slice(2), rate: v[1], machines: v[2] === 'machines' });
     else if (rest.startsWith('i|') && v === true) f.inputs.push(rest.slice(2));
     else if (rest.startsWith('l|') && typeof v === 'number') f.limits[rest.slice(2)] = v;
     else if (rest.startsWith('o|') && typeof v !== 'object') f.overrides[rest.slice(2)] = v === false ? null : v;
@@ -89,6 +95,11 @@ export function decodeWorkspace(doc: Doc): Workspace {
     .sort(([a, x], [b, y]) => x.pos - y.pos || a.localeCompare(b))
     .map(([id, f]): Factory => {
       const plan: Plan = { ...emptyPlan(), ...(f.plan as Partial<Plan>), inputs: f.inputs };
+      // Documents from before per-target keys keep their targets under p|targets.
+      if (f.targets.length || !Array.isArray(f.plan.targets))
+        plan.targets = f.targets
+          .sort((x, y) => x.pos - y.pos || x.itemId.localeCompare(y.itemId))
+          .map((t) => ({ itemId: t.itemId, rate: t.rate, ...(t.machines && { unit: 'machines' as const }) }));
       if (Object.keys(f.limits).length) plan.limits = f.limits;
       if (Object.keys(f.overrides).length) plan.overrides = f.overrides;
       return { id, name: f.name!, plan, ...(f.kind && { kind: f.kind }) };

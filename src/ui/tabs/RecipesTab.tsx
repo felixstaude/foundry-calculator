@@ -8,6 +8,7 @@ import { Badge } from '../components/Badge';
 import { ItemIcon } from '../components/ItemIcon';
 import { ItemLink } from '../components/ItemLink';
 import { Card } from '../components/Section';
+import { SettingsScopeSwitch } from '../components/SettingsScope';
 import { itemOf, useData } from '../context';
 import { useFormat } from '../format';
 
@@ -48,6 +49,7 @@ export function RecipesTab({ result }: { result?: SolveResult }) {
 
   return (
     <div className="space-y-3">
+      <SettingsScopeSwitch />
       <div className="flex flex-wrap items-center gap-3">
         <input
             type="search"

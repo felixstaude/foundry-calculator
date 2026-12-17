@@ -5,6 +5,7 @@ import { HAND_TAG, type Carrier } from '../../core/model';
 import { useT } from '../../i18n';
 import { useStore } from '../../state/store';
 import { Section } from '../components/Section';
+import { SettingsScopeSwitch } from '../components/SettingsScope';
 import { useData } from '../context';
 import { useFormat } from '../format';
 
@@ -33,6 +34,7 @@ export function MachinesPanel() {
 
   return (
     <Section title={t.machines}>
+      <SettingsScopeSwitch className="mb-2.5" />
       {tags.length === 0 && <p className="mb-2 text-xs text-zinc-500">{t.noMachineChoices}</p>}
       <div className="space-y-1.5">
         {tags.map(({ tag, list, name }) => (

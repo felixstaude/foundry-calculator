@@ -1,0 +1,302 @@
+// Foundry Calculator group server: serves the built app and syncs group workspaces over WebSocket.
+// A group is a flat key/value document (see src/sync/codec.ts); every op sets or deletes keys, last write wins.
+// Config (env): PORT (3200), HOST (127.0.0.1), DATA_DIR (./data), STATIC_DIR (../dist), GROUP_TTL_DAYS (180).
+import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { randomInt } from 'node:crypto';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { WebSocketServer } from 'ws';
+
+const here = new URL('.', import.meta.url).pathname;
+const PORT = Number(process.env.PORT ?? 3200);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const DATA_DIR = resolve(process.env.DATA_DIR ?? join(here, 'data'));
+const STATIC_DIR = resolve(process.env.STATIC_DIR ?? join(here, '..', 'dist'));
+const TTL_DAYS = Number(process.env.GROUP_TTL_DAYS ?? 180);
+
+export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{10}$`);
+const MAX_KEY = 400;
+const MAX_VALUE = 64 * 1024;
+const MAX_DOC = 8 * 1024 * 1024;
+const MAX_KEYS = 100_000;
+const MAX_MESSAGE = 2 * 1024 * 1024;
+
+// ---------- Storage ----------
+
+export function openDb(file) {
+  const db = new DatabaseSync(file);
+  db.exec(`PRAGMA journal_mode = WAL;
+    CREATE TABLE IF NOT EXISTS groups (
+      code TEXT PRIMARY KEY,
+      doc TEXT NOT NULL,
+      seq INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      accessed_at INTEGER NOT NULL
+    );`);
+  return {
+    get: db.prepare('SELECT doc, seq FROM groups WHERE code = ?'),
+    insert: db.prepare('INSERT INTO groups (code, doc, seq, created_at, accessed_at) VALUES (?, ?, 0, ?, ?)'),
+    save: db.prepare('UPDATE groups SET doc = ?, seq = ?, accessed_at = ? WHERE code = ?'),
+    touch: db.prepare('UPDATE groups SET accessed_at = ? WHERE code = ?'),
+    expire: db.prepare('DELETE FROM groups WHERE accessed_at < ?'),
+    close: () => db.close(),
+  };
+}
+
+// ---------- Validation ----------
+
+const docSize = (doc) => JSON.stringify(doc).length;
+
+/** Valid ops: [[key, value | null], ...] with string keys of known shape and JSON values of bounded size. */
+export function validOps(ops) {
+  if (!Array.isArray(ops) || ops.length === 0 || ops.length > 20_000) return false;
+  for (const op of ops) {
+    if (!Array.isArray(op) || op.length !== 2) return false;
+    const [k, v] = op;
+    if (typeof k !== 'string' || k.length === 0 || k.length > MAX_KEY || !/^(s|f|g)\|/.test(k)) return false;
+    if (v !== null && JSON.stringify(v).length > MAX_VALUE) return false;
+  }
+  return true;
+}
+
+export function applyOps(doc, ops) {
+  for (const [k, v] of ops) {
+    if (v === null) delete doc[k];
+    else doc[k] = v;
+  }
+}
+
+export function newCode(exists) {
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 10; i++) c += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+    if (!exists(c)) return c;
+  }
+}
+
+// ---------- Live groups ----------
+
+export function createHub(store, { now = Date.now } = {}) {
+  /** code -> { doc, seq, clients: Set<ws>, dirty, timer } */
+  const live = new Map();
+
+  function load(code) {
+    let g = live.get(code);
+    if (g) return g;
+    const row = store.get.get(code);
+    if (!row) return undefined;
+    g = { code, doc: JSON.parse(row.doc), seq: row.seq, clients: new Set(), dirty: false, timer: undefined };
+    live.set(code, g);
+    store.touch.run(now(), code);
+    return g;
+  }
+
+  function flush(g) {
+    clearTimeout(g.timer);
+    g.timer = undefined;
+    if (g.dirty) store.save.run(JSON.stringify(g.doc), g.seq, now(), g.code);
+    g.dirty = false;
+    if (g.clients.size === 0) live.delete(g.code);
+  }
+
+  const schedule = (g) => {
+    g.dirty = true;
+    g.timer ??= setTimeout(() => flush(g), 1000);
+  };
+
+  const send = (ws, msg) => {
+    if (ws.readyState === 1) ws.send(JSON.stringify(msg));
+  };
+  const peers = (g) => {
+    for (const c of g.clients) send(c, { t: 'peers', n: g.clients.size });
+  };
+
+  function create(doc) {
+    const code = newCode((c) => !!store.get.get(c));
+    const t = now();
+    store.insert.run(code, JSON.stringify(doc), t, t);
+    return code;
+  }
+
+  function onMessage(ws, msg) {
+    if (msg.t === 'join') {
+      if (ws.group) leave(ws);
+      const g = typeof msg.code === 'string' && CODE_RE.test(msg.code) ? load(msg.code) : undefined;
+      if (!g) return send(ws, { t: 'error', error: 'not_found' });
+      ws.group = g;
+      g.clients.add(ws);
+      send(ws, { t: 'state', code: g.code, seq: g.seq, doc: g.doc });
+      return peers(g);
+    }
+    if (msg.t === 'ops') {
+      const g = ws.group;
+      if (!g) return send(ws, { t: 'error', error: 'not_joined' });
+      if (!validOps(msg.ops)) return send(ws, { t: 'error', error: 'bad_ops', id: msg.id });
+      const backup = { ...g.doc };
+      applyOps(g.doc, msg.ops);
+      if (Object.keys(g.doc).length > MAX_KEYS || docSize(g.doc) > MAX_DOC) {
+        g.doc = backup;
+        return send(ws, { t: 'error', error: 'too_large', id: msg.id });
+      }
+      g.seq++;
+      schedule(g);
+      for (const c of g.clients) send(c, c === ws ? { t: 'ack', id: msg.id, seq: g.seq } : { t: 'ops', seq: g.seq, ops: msg.ops });
+    }
+  }
+
+  function leave(ws) {
+    const g = ws.group;
+    if (!g) return;
+    g.clients.delete(ws);
+    ws.group = undefined;
+    peers(g);
+    if (g.clients.size === 0) flush(g);
+  }
+
+  const flushAll = () => {
+    for (const g of [...live.values()]) flush(g);
+  };
+  const expire = () => store.expire.run(now() - TTL_DAYS * 86_400_000);
+  return { create, onMessage, leave, flushAll, expire, live };
+}
+
+// ---------- HTTP ----------
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function serveStatic(req, res) {
+  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  let file = normalize(join(STATIC_DIR, path));
+  if (!file.startsWith(STATIC_DIR + sep) && file !== STATIC_DIR) return end(res, 403, 'forbidden');
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(STATIC_DIR, 'index.html');
+  if (!existsSync(file)) return end(res, 404, 'not found');
+  const hashed = file.includes(`${sep}assets${sep}`);
+  res.writeHead(200, {
+    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'x-content-type-options': 'nosniff',
+  });
+  createReadStream(file).pipe(res);
+}
+
+const end = (res, status, body, type = 'text/plain; charset=utf-8') => {
+  res.writeHead(status, { 'content-type': type });
+  res.end(body);
+};
+
+/** Simple per-IP budget for creating groups. */
+function rateLimiter(limit, windowMs) {
+  const hits = new Map();
+  return (ip) => {
+    const t = Date.now();
+    const list = (hits.get(ip) ?? []).filter((x) => t - x < windowMs);
+    if (list.length >= limit) return false;
+    list.push(t);
+    hits.set(ip, list);
+    return true;
+  };
+}
+
+export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {}) {
+  mkdirSync(dataDir, { recursive: true });
+  const store = openDb(join(dataDir, 'groups.db'));
+  const hub = createHub(store);
+  hub.expire();
+  const expiry = setInterval(() => hub.expire(), 86_400_000);
+  const canCreate = rateLimiter(30, 3_600_000);
+  const ipOf = (req) => (req.headers['x-forwarded-for']?.split(',')[0] ?? req.socket.remoteAddress ?? '').trim();
+
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname === '/api/health') return end(res, 200, JSON.stringify({ ok: true }), 'application/json');
+    if (url.pathname === '/api/groups' && req.method === 'POST') {
+      if (!canCreate(ipOf(req))) return end(res, 429, JSON.stringify({ error: 'rate_limited' }), 'application/json');
+      let body = '';
+      req.setEncoding('utf8');
+      req.on('data', (c) => {
+        body += c;
+        if (body.length > MAX_DOC) req.destroy();
+      });
+      req.on('end', () => {
+        let doc;
+        try {
+          doc = JSON.parse(body).doc ?? {};
+        } catch {
+          return end(res, 400, JSON.stringify({ error: 'bad_json' }), 'application/json');
+        }
+        const ops = Object.entries(doc);
+        if (typeof doc !== 'object' || Array.isArray(doc) || (ops.length > 0 && !validOps(ops)))
+          return end(res, 400, JSON.stringify({ error: 'bad_doc' }), 'application/json');
+        end(res, 200, JSON.stringify({ code: hub.create(doc) }), 'application/json');
+      });
+      return;
+    }
+    if (url.pathname.startsWith('/api/')) return end(res, 404, 'not found');
+    if (req.method !== 'GET' && req.method !== 'HEAD') return end(res, 405, 'method not allowed');
+    serveStatic(req, res);
+  });
+
+  const wss = new WebSocketServer({ server, path: '/api/ws', maxPayload: MAX_MESSAGE });
+  wss.on('connection', (ws) => {
+    ws.alive = true;
+    ws.on('pong', () => (ws.alive = true));
+    ws.on('message', (data) => {
+      let msg;
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (msg && typeof msg === 'object') hub.onMessage(ws, msg);
+    });
+    ws.on('close', () => hub.leave(ws));
+  });
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.alive) ws.terminate();
+      else {
+        ws.alive = false;
+        ws.ping();
+      }
+    }
+  }, 30_000);
+
+  server.listen(port, host, () => console.log(`foundry-calc listening on http://${host}:${port}, static ${STATIC_DIR}, data ${dataDir}`));
+
+  const close = () =>
+    new Promise((done) => {
+      clearInterval(heartbeat);
+      clearInterval(expiry);
+      for (const ws of wss.clients) ws.terminate();
+      wss.close();
+      server.close(() => {
+        hub.flushAll();
+        store.close();
+        done();
+      });
+    });
+  return { server, hub, close };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const app = startServer();
+  for (const sig of ['SIGINT', 'SIGTERM'])
+    process.on(sig, () => {
+      app.close().then(() => process.exit(0));
+    });
+}

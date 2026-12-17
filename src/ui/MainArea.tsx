@@ -12,6 +12,7 @@ import { ResearchTab } from './tabs/ResearchTab';
 import { CodexTab } from './codex/CodexTab';
 import { ItemDrawer } from './codex/ItemDrawer';
 import { ExportActions } from './export/ExportActions';
+import { OverridesBanner } from './components/SettingsScope';
 
 // React Flow is only needed on the graph tab, so it loads on demand.
 const GraphView = lazy(() => import('./GraphView').then((m) => ({ default: m.GraphView })));
@@ -83,6 +84,7 @@ export function MainArea({ solve }: { solve: SolveState }) {
         )}
       </nav>
       <div role="tabpanel" className={`flex-1 p-4 transition-opacity md:overflow-y-auto ${solve.pending ? 'opacity-80 delay-200' : ''}`}>
+        <OverridesBanner />
         {body}
       </div>
       <ItemDrawer result={ready && hasTargets ? result : undefined} />

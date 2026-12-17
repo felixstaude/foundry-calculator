@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest --run",
     "typecheck": "tsc -b",
-    "e2e": "playwright test --trace off"
+    "e2e": "playwright test --trace off",
+    "build:groups": "BASE_PATH=/ VITE_GROUPS=1 vite build --outDir dist-groups"
   },
   "dependencies": {
     "@xyflow/react": "^13.1.0",

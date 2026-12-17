@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { emptyPlan, type Plan } from '../core/plan';
+import { emptySettings, flattenSettings, overridesFor, pickSettings, resolvePlan, stripSettings, unflattenSettings, type Settings } from '../core/settings';
 import { planSchema } from './share';
 
 /** Calculator mode: normal crafting, or assembly lines (robots). Each mode has its own factory tabs. */
@@ -58,18 +59,45 @@ export function neighbourAfterDelete(factories: readonly Factory[], id: string):
 
 // ---------- Persistence ----------
 
-export const PERSIST_VERSION = 2;
+/** 3: settings moved from each factory into shared `settings` + per-factory overrides. */
+export const PERSIST_VERSION = 3;
 
 const kindSchema = z.literal('assembly').optional().catch(undefined);
 const persistedFactorySchema = z.object({ id: z.string(), name: z.string(), plan: planSchema, kind: kindSchema });
 
-/** What is written to localStorage (version 2). */
+/** What is written to localStorage (version 3). */
 export interface PersistedV2 {
   version?: string;
   lang?: 'de' | 'en';
   factories: Factory[];
   activeId: string;
+  settings: Settings;
 }
+
+/** Stored settings are kept flat-compatible: unknown shapes fall back to none. */
+const readSettings = (v: unknown): Settings | undefined => {
+  if (!v || typeof v !== 'object') return undefined;
+  const r = planSchema.partial().safeParse(v);
+  if (!r.success) return undefined;
+  return unflattenSettings(flattenSettings(pickSettings(r.data as Partial<Plan>)));
+};
+
+/**
+ * Before version 3 every factory had all settings. The active factory's become the shared settings; the others
+ * keep theirs as overrides where they differ.
+ */
+export function moveSettingsOut(factories: Factory[], activeId: string): { factories: Factory[]; settings: Settings } {
+  const active = factories.find((f) => f.id === activeId) ?? factories[0];
+  const settings = active ? pickSettings(active.plan) : emptySettings();
+  return {
+    settings,
+    factories: factories.map((f) => {
+      const overrides = overridesFor(settings, pickSettings(f.plan));
+      return { ...f, plan: { ...stripSettings(f.plan), ...(overrides && { overrides }) } };
+    }),
+  };
+}
+
 
 const fullPlan = (p: unknown): Plan | undefined => {
   const r = planSchema.safeParse(p);
@@ -84,9 +112,13 @@ export function migratePersisted(persisted: unknown, fromVersion: number, firstN
   const old = (persisted && typeof persisted === 'object' ? persisted : {}) as Record<string, unknown>;
   const lang = old.lang === 'de' || old.lang === 'en' ? old.lang : undefined;
   const version = typeof old.version === 'string' ? old.version : undefined;
-  if (fromVersion >= 2 && Array.isArray(old.factories)) return sanitizePersisted(old, firstName);
+  if (fromVersion >= 3) return sanitizePersisted(old, firstName);
+  if (fromVersion === 2 && Array.isArray(old.factories)) {
+    const s = sanitizePersisted(old, firstName);
+    return { ...s, ...moveSettingsOut(s.factories, s.activeId) };
+  }
   const factory = createFactory(firstName(lang), fullPlan(old.plan) ?? emptyPlan());
-  return { version, lang, factories: [factory], activeId: factory.id };
+  return { version, lang, ...moveSettingsOut([factory], factory.id), activeId: factory.id };
 }
 
 /** Drops invalid factories and makes sure at least one exists and `activeId` points to one. */
@@ -108,7 +140,7 @@ export function sanitizePersisted(persisted: unknown, firstName: (lang?: string)
   }
   if (factories.length === 0) factories.push(createFactory(firstName(lang)));
   const activeId = factories.some((f) => f.id === old.activeId) ? (old.activeId as string) : factories[0].id;
-  return { version, lang, factories, activeId };
+  return { version, lang, factories, activeId, settings: readSettings(old.settings) ?? emptySettings() };
 }
 
 // ---------- Export / import file ----------
@@ -121,14 +153,24 @@ const exportSchema = z.object({
   factories: z.array(z.object({ name: z.string().trim().min(1).max(200), plan: planSchema, kind: kindSchema })).min(1),
 });
 
-export function exportFactories(factories: readonly Factory[]): string {
-  return JSON.stringify({ kind: EXPORT_KIND, v: 1, factories: factories.map(({ name, plan, kind }) => ({ name, plan, ...(kind && { kind }) })) }, null, 2);
+/** Exported plans carry their resolved settings, so a file stands on its own. */
+export function exportFactories(factories: readonly Factory[], settings: Settings = emptySettings()): string {
+  const resolved = (plan: Plan) => {
+    const { overrides: _, ...rest } = resolvePlan(plan, settings);
+    return rest;
+  };
+  return JSON.stringify(
+    { kind: EXPORT_KIND, v: 1, factories: factories.map(({ name, plan, kind }) => ({ name, plan: resolved(plan), ...(kind && { kind }) })) },
+    null,
+    2,
+  );
 }
 
 /** Parses an export file. Returns new factories (fresh ids, names made unique against `existing`) or an error. */
 export function importFactories(
   text: string,
   existing: readonly Factory[],
+  settings: Settings = emptySettings(),
 ): { ok: true; factories: Factory[] } | { ok: false; error: string } {
   let json: unknown;
   try {
@@ -140,7 +182,9 @@ export function importFactories(
   if (!r.success) return { ok: false, error: r.error.issues[0]?.message ?? 'invalid file' };
   const added: Factory[] = [];
   for (const f of r.data.factories) {
-    added.push(createFactory(uniqueName([...existing, ...added], f.name), { ...emptyPlan(), ...(f.plan as Partial<Plan>) }, kindOf(f)));
+    const plan = { ...emptyPlan(), ...(f.plan as Partial<Plan>) };
+    const overrides = overridesFor(settings, pickSettings(plan));
+    added.push(createFactory(uniqueName([...existing, ...added], f.name), { ...stripSettings(plan), ...(overrides && { overrides }) }, kindOf(f)));
   }
   return { ok: true, factories: added };
 }

@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import WebSocket from 'ws';
+import { startServer } from './server.mjs';
+
+const port = 39000 + Math.floor(Math.random() * 1000);
+const dir = mkdtempSync(join(tmpdir(), 'foundry-calc-'));
+let app;
+before(() => {
+  app = startServer({ port, host: '127.0.0.1', dataDir: dir });
+});
+after(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const base = `http://127.0.0.1:${port}`;
+const create = async (doc) => (await (await fetch(`${base}/api/groups`, { method: 'POST', body: JSON.stringify({ doc }) })).json()).code;
+
+/** A client that collects messages and can wait for one of a type. */
+async function client() {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/api/ws`);
+  const inbox = [];
+  const waiters = [];
+  ws.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    const i = waiters.findIndex((w) => w.t === m.t);
+    if (i >= 0) waiters.splice(i, 1)[0].resolve(m);
+    else inbox.push(m);
+  });
+  await new Promise((r) => ws.on('open', r));
+  return {
+    send: (m) => ws.send(JSON.stringify(m)),
+    next: (t) => {
+      const i = inbox.findIndex((m) => m.t === t);
+      if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
+      return new Promise((resolve) => waiters.push({ t, resolve }));
+    },
+    close: () => ws.close(),
+  };
+}
+
+test('creates a group with a 10 character code', async () => {
+  const code = await create({ 'f|a|name': 'A' });
+  assert.match(code, /^[23456789A-HJKMNP-Z]{10}$/);
+});
+
+test('two clients see each other\'s ops; the sender gets an ack', async () => {
+  const code = await create({ 'f|a|name': 'A' });
+  const a = await client();
+  const b = await client();
+  a.send({ t: 'join', code });
+  b.send({ t: 'join', code });
+  assert.deepEqual((await a.next('state')).doc, { 'f|a|name': 'A' });
+  await b.next('state');
+  a.send({ t: 'ops', id: 1, ops: [['f|a|p|mode', 'maximize'], ['f|a|name', null]] });
+  assert.equal((await a.next('ack')).id, 1);
+  assert.deepEqual((await b.next('ops')).ops, [['f|a|p|mode', 'maximize'], ['f|a|name', null]]);
+  a.close();
+  b.close();
+  // Persisted: a new client gets the changed doc.
+  const c = await client();
+  c.send({ t: 'join', code });
+  assert.deepEqual((await c.next('state')).doc, { 'f|a|p|mode': 'maximize' });
+  c.close();
+});
+
+test('unknown codes and bad ops are refused', async () => {
+  const a = await client();
+  a.send({ t: 'join', code: 'ZZZZZZZZZZ' });
+  assert.equal((await a.next('error')).error, 'not_found');
+  const code = await create({});
+  a.send({ t: 'join', code });
+  await a.next('state');
+  a.send({ t: 'ops', id: 2, ops: [['evil', 1]] });
+  assert.equal((await a.next('error')).error, 'bad_ops');
+  a.close();
+});
+
+test('serves the API health check', async () => {
+  assert.equal((await fetch(`${base}/api/health`)).status, 200);
+});

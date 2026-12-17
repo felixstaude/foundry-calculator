@@ -1,0 +1,11 @@
+[Unit]
+Description=Foundry Calculator: update from GitHub main
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+Environment=HOME=@HOME_DIR@
+WorkingDirectory=@APP_DIR@
+ExecStart=/bin/bash @APP_DIR@/deploy/update.sh

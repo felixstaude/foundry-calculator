@@ -183,7 +183,7 @@ function FactoryMenu({ onRename, onStatus }: { onRename(): void; onStatus(s: { t
   };
 
   const download = () => {
-    const blob = new Blob([exportFactories(syncedFactories(store()))], { type: 'application/json' });
+    const blob = new Blob([exportFactories(syncedFactories(store()), store().settings)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `foundry-factories-${new Date().toISOString().slice(0, 10)}.json`;
@@ -192,7 +192,7 @@ function FactoryMenu({ onRename, onStatus }: { onRename(): void; onStatus(s: { t
   };
 
   const upload = async (file: File) => {
-    const result = importFactories(await file.text(), store().factories);
+    const result = importFactories(await file.text(), store().factories, store().settings);
     if (result.ok) {
       store().addFactories(result.factories);
       onStatus({ text: fill(t.importDone, { n: result.factories.length }) });

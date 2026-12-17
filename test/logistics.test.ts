@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { carriersNeeded, minersFor, minersOf, selectedBelt, selectedPipe } from '../src/core/logistics';
 import { normalizeLogistics } from '../src/data/normalize';
@@ -23,6 +24,12 @@ describe('logistics data', () => {
     expect(logistics.belts.map((b) => b.id)).toEqual(['slow', 'fast']);
     expect(logistics.power).toEqual({});
     expect(normalizeLogistics({})).toEqual({ belts: [], pipes: [], miners: [], power: {}, frackingTowers: [] });
+  });
+
+  it('marks liquid intakes as pumps, not miners', () => {
+    const l = normalizeLogistics(JSON.parse(readFileSync('test/fixtures/v1/logistics-v0.6.0.29665.json', 'utf8')))!;
+    const pumps = l.miners.filter((m) => m.pump).map((m) => m.id);
+    expect(pumps).toEqual(['_base_pipe_intake_i', '_base_pipeline_intake_i']);
   });
 
   it('treats missing or invalid files as unavailable', () => {

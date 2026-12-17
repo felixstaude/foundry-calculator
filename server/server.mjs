@@ -7,6 +7,7 @@ import { randomInt } from 'node:crypto';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
+import { createModSync, MAX_BODY as MAX_MOD_BODY } from './modsync.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 const PORT = Number(process.env.PORT ?? 3200);
@@ -34,6 +35,12 @@ export function openDb(file) {
       seq INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       accessed_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mod_codes (
+      mod_code TEXT PRIMARY KEY,
+      group_code TEXT NOT NULL UNIQUE,
+      created_at INTEGER NOT NULL,
+      used_at INTEGER
     );`);
   return {
     get: db.prepare('SELECT doc, seq FROM groups WHERE code = ?'),
@@ -41,6 +48,13 @@ export function openDb(file) {
     save: db.prepare('UPDATE groups SET doc = ?, seq = ?, accessed_at = ? WHERE code = ?'),
     touch: db.prepare('UPDATE groups SET accessed_at = ? WHERE code = ?'),
     expire: db.prepare('DELETE FROM groups WHERE accessed_at < ?'),
+    // Mod codes (see modsync.mjs): one per group, write-only access to the game state key.
+    modGroup: db.prepare('SELECT group_code AS code FROM mod_codes WHERE mod_code = ?'),
+    modOf: db.prepare('SELECT mod_code FROM mod_codes WHERE group_code = ?'),
+    modInsert: db.prepare('INSERT INTO mod_codes (mod_code, group_code, created_at) VALUES (?, ?, ?)'),
+    modDelete: db.prepare('DELETE FROM mod_codes WHERE group_code = ?'),
+    modUsed: db.prepare('UPDATE mod_codes SET used_at = ? WHERE mod_code = ?'),
+    modOrphans: db.prepare('DELETE FROM mod_codes WHERE group_code NOT IN (SELECT code FROM groups)'),
     close: () => db.close(),
   };
 }
@@ -125,7 +139,41 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
     return code;
   }
 
+  /** A key of a group's doc; null when the group does not exist. */
+  function readKey(code, key) {
+    const g = load(code);
+    if (!g) return null;
+    const v = g.doc[key];
+    if (g.clients.size === 0 && !g.dirty) live.delete(code);
+    return v;
+  }
+
+  /** Server-side write of one key (game mod sync); open clients get it as a normal op. */
+  function setKey(code, key, value) {
+    const g = load(code);
+    if (!g) return false;
+    const ops = [[key, value]];
+    applyOps(g.doc, ops);
+    g.seq++;
+    schedule(g);
+    for (const c of g.clients) send(c, { t: 'ops', seq: g.seq, ops });
+    return true;
+  }
+
+  let modCodes;
+  const setModCodes = (m) => (modCodes = m);
+
   function onMessage(ws, msg) {
+    if (msg.t === 'modcode') {
+      const g = ws.group;
+      if (!g || !modCodes) return send(ws, { t: 'error', error: 'not_joined' });
+      const op = msg.op === 'new' || msg.op === 'revoke' ? msg.op : 'get';
+      const code = modCodes.manage(g.code, op);
+      // Everyone in the group sees the current mod code (members already have full access to the group).
+      if (op === 'get') return send(ws, { t: 'modcode', code });
+      for (const c of g.clients) send(c, { t: 'modcode', code });
+      return;
+    }
     if (msg.t === 'join') {
       if (ws.group) leave(ws);
       if (blocked(ws.ip)) return send(ws, { t: 'error', error: 'rate_limited' });
@@ -167,8 +215,11 @@ export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs 
   const flushAll = () => {
     for (const g of [...live.values()]) flush(g);
   };
-  const expire = () => store.expire.run(now() - TTL_DAYS * 86_400_000);
-  return { create, onMessage, leave, flushAll, expire, live };
+  const expire = () => {
+    store.expire.run(now() - TTL_DAYS * 86_400_000);
+    store.modOrphans.run();
+  };
+  return { create, onMessage, leave, flushAll, expire, live, readKey, setKey, setModCodes };
 }
 
 // ---------- HTTP ----------
@@ -204,7 +255,8 @@ function serveStatic(req, res) {
 }
 
 const end = (res, status, body, type = 'text/plain; charset=utf-8') => {
-  res.writeHead(status, { 'content-type': type });
+  if (res.headersSent) return;
+  res.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
   res.end(body);
 };
 
@@ -225,6 +277,8 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
   mkdirSync(dataDir, { recursive: true });
   const store = openDb(join(dataDir, 'groups.db'));
   const hub = createHub(store);
+  const modSync = createModSync(store, hub);
+  hub.setModCodes(modSync);
   hub.expire();
   const expiry = setInterval(() => hub.expire(), 86_400_000);
   const canCreate = rateLimiter(30, 3_600_000);
@@ -254,6 +308,31 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
         if (typeof doc !== 'object' || Array.isArray(doc) || (ops.length > 0 && !validOps(ops)))
           return end(res, 400, JSON.stringify({ error: 'bad_doc' }), 'application/json');
         end(res, 200, JSON.stringify({ code: hub.create(doc) }), 'application/json');
+      });
+      return;
+    }
+    if (url.pathname === '/api/mod/research') {
+      if (req.method !== 'POST') return end(res, 405, JSON.stringify({ error: 'method' }), 'application/json');
+      if (!String(req.headers['content-type'] ?? '').startsWith('application/json'))
+        return end(res, 415, JSON.stringify({ error: 'content_type' }), 'application/json');
+      if (Number(req.headers['content-length'] ?? 0) > MAX_MOD_BODY)
+        return end(res, 413, JSON.stringify({ error: 'too_large' }), 'application/json');
+      let body = '';
+      let tooLarge = false;
+      req.setEncoding('utf8');
+      req.on('data', (c) => {
+        if (tooLarge) return;
+        body += c;
+        if (body.length > MAX_MOD_BODY) {
+          tooLarge = true;
+          end(res, 413, JSON.stringify({ error: 'too_large' }), 'application/json');
+          req.destroy();
+        }
+      });
+      req.on('end', () => {
+        if (tooLarge) return;
+        const [status, answer] = modSync.report(ipOf(req), body);
+        end(res, status, JSON.stringify(answer), 'application/json');
       });
       return;
     }

@@ -1,3 +1,4 @@
+import { readGameProgress, type GameProgress } from '../core/gameProgress';
 import { emptyPlan, type Plan } from '../core/plan';
 import { flattenSettings, SETTING_FIELDS, unflattenSettings, type FlatSettings, type Settings } from '../core/settings';
 import type { Factory } from '../state/factories';
@@ -11,6 +12,8 @@ import type { Snapshot } from '../state/history';
  *  f|<id>|i|<item>            input item (true)
  *  f|<id>|l|<item>            supply limit per minute
  *  f|<id>|o|<setting key>     override; false stands for "absent in this factory"
+ *  g|game                     research state of the group's game, written by the server for the game mod
+ *                             (server/modsync.mjs); the website only reads it
  * `null` in an op deletes the key.
  */
 export type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
@@ -22,7 +25,7 @@ export interface Workspace {
   factories: Factory[];
 }
 
-const SKIP = new Set<string>([...SETTING_FIELDS, 'overrides', 'inputs', 'limits']);
+const SKIP = new Set<string>([...SETTING_FIELDS, 'overrides', 'inputs', 'limits', 'game']);
 
 const isDefault = (v: unknown) =>
   v === undefined || v === null || v === false || (Array.isArray(v) && v.length === 0) || (typeof v === 'object' && v !== null && Object.keys(v).length === 0);
@@ -95,6 +98,14 @@ export function decodeWorkspace(doc: Doc): Workspace {
     });
   return { settings: unflattenSettings(flat), factories };
 }
+
+/** Game mod keys (g|…) are not part of the workspace the website edits. */
+export const GAME_KEY = 'g|game';
+export const gameOf = (doc: Doc): GameProgress | undefined => readGameProgress(doc[GAME_KEY]);
+export const withoutGameKeys = (doc: Doc): Doc => {
+  if (!Object.keys(doc).some((k) => k.startsWith('g|'))) return doc;
+  return Object.fromEntries(Object.entries(doc).filter(([k]) => !k.startsWith('g|')));
+};
 
 const same = (a: Json | undefined, b: Json | undefined) =>
   a === b || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));

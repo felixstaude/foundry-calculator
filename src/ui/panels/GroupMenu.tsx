@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { fill, useT } from '../../i18n';
 import { formatCode } from '../../sync/codec';
-import { createGroup, forgetGroup, inviteLink, joinGroup, openGroup, openLocal, useGroups } from '../../sync/group';
+import { useStore } from '../../state/store';
+import { changeModCode, createGroup, forgetGroup, inviteLink, joinGroup, openGroup, openLocal, useGroups } from '../../sync/group';
 
 /** Header button: which workspace is open (local or a group) and a menu to create, join and switch groups. */
 export function GroupMenu() {
   const t = useT();
-  const { groups, active, status, peers } = useGroups();
+  const { groups, active, status, peers, modCode } = useGroups();
+  const game = useStore((s) => s.game);
+  const lang = useStore((s) => s.lang);
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState<string>();
@@ -85,6 +88,51 @@ export function GroupMenu() {
                   {copied === 'link' ? '✓' : t.groupCopyLink}
                 </button>
               </div>
+            </div>
+          )}
+          {active && status === 'online' && (
+            <div className="mb-3 rounded border border-zinc-700 bg-zinc-950 p-2" data-testid="mod-section">
+              <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.modTitle}</h3>
+              <p className="mb-2 text-xs text-zinc-400">{t.modHint}</p>
+              {modCode ? (
+                <>
+                  <span className="font-mono text-sm tracking-wider text-sky-300" data-testid="mod-code">
+                    {formatCode(modCode)}
+                  </span>
+                  <div className="mt-2 flex gap-2">
+                    <button type="button" className="rounded border border-zinc-700 px-2 py-0.5 text-xs hover:bg-zinc-800" onClick={() => copy('mod', modCode)}>
+                      {copied === 'mod' ? '✓' : t.modCopy}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border border-zinc-700 px-2 py-0.5 text-xs hover:bg-zinc-800"
+                      onClick={() => window.confirm(t.modRenewConfirm) && changeModCode('new')}
+                    >
+                      {t.modRenew}
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded border border-zinc-700 px-2 py-0.5 text-xs text-zinc-400 hover:bg-zinc-800"
+                      onClick={() => window.confirm(t.modRevokeConfirm) && changeModCode('revoke')}
+                    >
+                      {t.modRevoke}
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <button type="button" className="rounded border border-zinc-700 px-2 py-0.5 text-xs hover:bg-zinc-800" onClick={() => changeModCode('new')}>
+                  {t.modCreate}
+                </button>
+              )}
+              <p className="mt-2 text-xs text-zinc-500" data-testid="mod-state">
+                {game
+                  ? fill(t.modLastReport, {
+                      time: new Date(game.at).toLocaleString(lang === 'de' ? 'de-DE' : 'en-GB', { dateStyle: 'short', timeStyle: 'short' }),
+                      n: game.research.length + game.unlocks.length,
+                      game: game.game,
+                    })
+                  : t.modNoData}
+              </p>
             </div>
           )}
           <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.groupYours}</h3>

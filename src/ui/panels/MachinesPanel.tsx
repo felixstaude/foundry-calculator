@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { isMachineLocked, planLock } from '../../core/gameProgress';
 import { selectedBelt, selectedPipe } from '../../core/logistics';
 import { defaultMachineForTag } from '../../core/machines';
 import { HAND_TAG, type Carrier } from '../../core/model';
@@ -13,6 +14,9 @@ export function MachinesPanel() {
   const t = useT();
   const data = useData();
   const plan = useStore((s) => s.plan);
+  const game = useStore((s) => s.game);
+  const lock = planLock(data, plan);
+  const fromGame = !!plan.game;
   const setTagMachine = useStore((s) => s.setTagMachine);
   const setAllowHandCrafting = useStore((s) => s.setAllowHandCrafting);
   const setBelt = useStore((s) => s.setBelt);
@@ -47,7 +51,8 @@ export function MachinesPanel() {
               onChange={(e) => setTagMachine(tag, e.target.value)}
             >
               {list.map((m) => (
-                <option key={m.id} value={m.id}>
+                <option key={m.id} value={m.id} disabled={isMachineLocked(lock, m)}>
+                  {isMachineLocked(lock, m) ? '🔒 ' : ''}
                   {m.name} (×{m.speed})
                 </option>
               ))}
@@ -71,13 +76,33 @@ export function MachinesPanel() {
         {t.allowHandCrafting}
       </label>
       <h3 className="mt-4 mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-500">{t.research}</h3>
+      {game && (
+        <label className="mb-2 flex cursor-pointer items-start gap-2 text-sm text-zinc-300">
+          <input
+            type="checkbox"
+            className="mt-0.5 accent-amber-500"
+            checked={!plan.ignoreGame}
+            onChange={(e) => updatePlan((p) => ({ ...p, ignoreGame: e.target.checked ? undefined : true }))}
+          />
+          <span>
+            {t.followGame}
+            <span className="block text-xs text-zinc-500">{t.followGameHint}</span>
+          </span>
+        </label>
+      )}
       <div className="space-y-1.5">
-        <LevelInput label={data.researchNames?.get('_base_pumpjack_efficiency') ?? t.pumpjackEfficiency} value={plan.research?.pumpjack ?? 0} onChange={(v) => setResearch('pumpjack', v)} />
+        <LevelInput
+          label={data.researchNames?.get('_base_pumpjack_efficiency') ?? t.pumpjackEfficiency}
+          value={plan.research?.pumpjack ?? 0}
+          onChange={(v) => setResearch('pumpjack', v)}
+          fromGame={fromGame}
+        />
         {hasCoreMining && plan.coreMining && (
           <LevelInput
             label={data.researchNames?.get('_base_mining_efficiency') ?? t.miningEfficiency}
             value={plan.research?.mining ?? 0}
             onChange={(v) => setResearch('mining', v)}
+            fromGame={fromGame}
             effect={(level) => `−${Math.round((1 - 1 / (1 + 0.1 * level)) * 100)} %`}
           />
         )}
@@ -124,7 +149,7 @@ function CarrierSelect(props: { label: string; list: Carrier[]; value?: Carrier;
   );
 }
 
-function LevelInput(props: { label: string; value: number; onChange(level: number): void; effect?(level: number): string }) {
+function LevelInput(props: { label: string; value: number; onChange(level: number): void; effect?(level: number): string; fromGame?: boolean }) {
   const t = useT();
   return (
     <label className="flex items-center justify-between gap-2 text-sm">
@@ -136,7 +161,9 @@ function LevelInput(props: { label: string; value: number; onChange(level: numbe
           min={0}
           step={1}
           aria-label={props.label}
-          className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-right text-sm text-zinc-100"
+          className="w-14 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-1 text-right text-sm text-zinc-100 disabled:opacity-60"
+          title={props.fromGame ? t.fromGame : undefined}
+          disabled={props.fromGame}
           value={props.value}
           onChange={(e) => props.onChange(Math.max(0, Math.floor(Number(e.target.value) || 0)))}
         />

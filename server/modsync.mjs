@@ -1,0 +1,139 @@
+// Game mod sync: the FOUNDRY mod reports the research state of the running game into one group.
+//
+// Security model (the mod is public, so anyone can send anything to this endpoint):
+//  - The mod never sees the group code. It gets a separate 10 digit mod code, made on the website by a member of
+//    the group. That code can only replace one key of the group (GAME_KEY) and read nothing: the answer of the
+//    endpoint carries no group data, so a leaked mod code (screenshot, stream, log) cannot open the group.
+//  - A member can make a new mod code at any time, which ends the old one.
+//  - Every request is checked against a fixed schema (no unknown fields, ids from a small character set,
+//    bounded counts and lengths), so the stored value is plain data the website only reads as ids and numbers.
+//  - Guessing mod codes is limited per address; writes per mod code are limited in time.
+import { randomInt } from 'node:crypto';
+
+/** Group document key the mod writes; the website reads it (see src/sync/codec.ts). */
+export const GAME_KEY = 'g|game';
+
+export const MOD_CODE_RE = /^\d{10}$/;
+const ID_RE = /^[A-Za-z0-9_.:-]{1,100}$/;
+const VERSION_RE = /^[0-9A-Za-z._-]{1,40}$/;
+export const MAX_BODY = 64 * 1024;
+const MAX_IDS = 3000;
+const MAX_LEVELS = 200;
+const MAX_LEVEL = 1_000_000;
+
+export function newModCode(exists) {
+  for (;;) {
+    let c = '';
+    for (let i = 0; i < 10; i++) c += String(randomInt(10));
+    if (!exists(c)) return c;
+  }
+}
+
+const idList = (v) => {
+  if (!Array.isArray(v) || v.length > MAX_IDS) return undefined;
+  const out = new Set();
+  for (const id of v) {
+    if (typeof id !== 'string' || !ID_RE.test(id)) return undefined;
+    out.add(id);
+  }
+  return [...out].sort();
+};
+
+/**
+ * Checks a mod report and returns the value to store, or undefined when anything is off.
+ * Body: { code, game, research: [id], unlocks: [id], levels: { id: n } } — no other fields.
+ */
+export function parseReport(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return undefined;
+  const allowed = new Set(['code', 'game', 'research', 'unlocks', 'levels']);
+  for (const k of Object.keys(body)) if (!allowed.has(k)) return undefined;
+  const { code, game, research, unlocks = [], levels = {} } = body;
+  if (typeof code !== 'string' || !MOD_CODE_RE.test(code)) return undefined;
+  if (typeof game !== 'string' || !VERSION_RE.test(game)) return undefined;
+  const r = idList(research);
+  const u = idList(unlocks);
+  if (!r || !u) return undefined;
+  if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return undefined;
+  const entries = Object.entries(levels);
+  if (entries.length > MAX_LEVELS) return undefined;
+  const l = {};
+  for (const [id, n] of entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) {
+    if (!ID_RE.test(id) || !Number.isInteger(n) || n < 0 || n > MAX_LEVEL) return undefined;
+    l[id] = n;
+  }
+  return { code, value: { game, research: r, unlocks: u, levels: l } };
+}
+
+/** Sliding-window counter per key. */
+export function windowCounter(limit, windowMs, now = Date.now) {
+  const hits = new Map();
+  const recent = (key) => (hits.get(key) ?? []).filter((t) => now() - t < windowMs);
+  return {
+    full: (key) => recent(key).length >= limit,
+    add: (key) => {
+      const list = recent(key);
+      list.push(now());
+      hits.set(key, list);
+      if (hits.size > 50_000) for (const k of [...hits.keys()].slice(0, 10_000)) hits.delete(k);
+    },
+  };
+}
+
+const sameReport = (a, b) =>
+  !!a && !!b && JSON.stringify({ ...a, at: 0 }) === JSON.stringify({ ...b, at: 0 });
+
+/**
+ * Handles POST /api/mod/research. `hub.readKey(code, key)` reads a group key (null: no such group),
+ * `hub.setKey(code, key, value)` writes one and tells the group's open clients.
+ * Returns [status, body].
+ */
+export function createModSync(store, hub, { now = Date.now, maxMisses = 10, missWindowMs = 600_000, minIntervalMs = 2000 } = {}) {
+  const misses = windowCounter(maxMisses, missWindowMs, now);
+  const requests = windowCounter(60, 60_000, now);
+  const lastWrite = new Map();
+
+  function report(ip, raw) {
+    if (requests.full(ip) || misses.full(ip)) return [429, { error: 'rate_limited' }];
+    requests.add(ip);
+    let body;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return [400, { error: 'bad_request' }];
+    }
+    const parsed = parseReport(body);
+    if (!parsed) return [400, { error: 'bad_request' }];
+    const row = store.modGroup.get(parsed.code);
+    if (!row) {
+      misses.add(ip);
+      return [404, { error: 'unknown_code' }];
+    }
+    const t = now();
+    if (lastWrite.has(parsed.code) && t - lastWrite.get(parsed.code) < minIntervalMs) return [429, { error: 'too_often' }];
+    lastWrite.set(parsed.code, t);
+    if (lastWrite.size > 50_000) lastWrite.clear();
+    const value = { ...parsed.value, at: t };
+    const current = hub.readKey(row.code, GAME_KEY);
+    if (current === null) return [404, { error: 'unknown_code' }];
+    if (!sameReport(current, value)) hub.setKey(row.code, GAME_KEY, value);
+    store.modUsed.run(t, parsed.code);
+    return [200, { ok: true }];
+  }
+
+  /** Mod code of a group for a member: 'get' (null when none), 'new' (replaces the old one), 'revoke'. */
+  function manage(groupCode, op) {
+    if (op === 'revoke') {
+      store.modDelete.run(groupCode);
+      return null;
+    }
+    if (op === 'new') {
+      store.modDelete.run(groupCode);
+      const code = newModCode((c) => !!store.modGroup.get(c));
+      store.modInsert.run(code, groupCode, now());
+      return code;
+    }
+    return store.modOf.get(groupCode)?.mod_code ?? null;
+  }
+
+  return { report, manage };
+}

@@ -65,3 +65,34 @@ test('a factory can deviate from the shared settings and shows a hint', async ({
   await expect(a.getByLabel('Hand-Crafting erlauben')).not.toBeChecked();
   await expect(a.getByRole('note')).toHaveCount(0);
 });
+
+test('the game mod reports the research state into a group with its own mod code', async ({ browser }) => {
+  const a = await open(browser);
+  await addTarget(a, 'Forschungspaket I');
+  await a.getByRole('button', { name: 'Gruppe', exact: true }).click();
+  await a.getByRole('button', { name: 'Neue Gruppe aus meinen Fabriken' }).click();
+  const dialog = a.getByRole('dialog', { name: 'Gruppe' });
+  const code = (await dialog.locator('.font-mono.text-base').textContent())!.replace('-', '');
+  await expect(dialog.getByTestId('mod-state')).toHaveText('Noch kein Forschungsstand aus dem Spiel.');
+  await dialog.getByRole('button', { name: 'Mod-Code erzeugen' }).click();
+  const mod = (await dialog.getByTestId('mod-code').textContent())!.replace('-', '');
+  expect(mod).toMatch(/^\d{10}$/);
+  expect(mod).not.toBe(code);
+
+  const send = (body: unknown) => a.request.post(`${GROUPS_URL}api/mod/research`, { data: body });
+  // The group code is no mod code; the answer never contains group data.
+  expect((await send({ code, game: '0.6.0.26518', research: [] })).status()).toBe(404);
+  const res = await send({ code: mod, game: '0.6.0.26518', research: [], unlocks: [], levels: {} });
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toEqual({ ok: true });
+  await expect(dialog.getByTestId('mod-state')).toContainText('0 Forschungen, Version 0.6.0.26518');
+  await a.keyboard.press('Escape');
+
+  // The plan follows the game: nothing is researched, so the research pack recipe does not run.
+  await expect(a.getByLabel('Nach Forschungsstand im Spiel planen')).toBeChecked();
+  await a.getByRole('tab', { name: 'Rezepte' }).click();
+  await expect(a.getByText('🔒 Noch nicht erforscht').first()).toBeVisible();
+  // Planning freely again (shared setting).
+  await a.getByLabel('Nach Forschungsstand im Spiel planen').uncheck();
+  await expect(a.getByText('🔒 Noch nicht erforscht')).toHaveCount(0);
+});

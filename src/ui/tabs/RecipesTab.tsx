@@ -1,3 +1,4 @@
+import { planLock } from '../../core/gameProgress';
 import { isRecipeEnabled } from '../../core/plan';
 import { memo, useMemo, useState } from 'react';
 import type { Item, Recipe, RecipeIO } from '../../core/model';
@@ -19,6 +20,8 @@ export function RecipesTab({ result }: { result?: SolveResult }) {
   const setQuery = useStore((s) => s.setRecipeQuery);
   const disabled = useStore((s) => s.plan.disabledRecipes);
   const enabledAlternatives = useStore((s) => s.plan.enabledAlternatives);
+  const game = useStore((s) => s.plan.game);
+  const locked = useMemo(() => planLock(data, { game })?.recipes ?? EMPTY, [data, game]);
   const [onlyInPlan, setOnlyInPlan] = useState(false);
 
   const multi = useMemo(
@@ -78,7 +81,7 @@ export function RecipesTab({ result }: { result?: SolveResult }) {
       )}
       <div className="grid items-start gap-3 xl:grid-cols-2">
         {shown.map(({ item, recipes }) => (
-          <ItemRecipes key={item.id} item={item} recipes={recipes} active={active} disabled={disabledSet} />
+          <ItemRecipes key={item.id} item={item} recipes={recipes} active={active} disabled={disabledSet} locked={locked} />
         ))}
       </div>
     </div>
@@ -90,9 +93,13 @@ interface ItemRecipesProps {
   recipes: Recipe[];
   active: ReadonlySet<string>;
   disabled: ReadonlySet<string>;
+  /** Not researched in the group's game yet. */
+  locked: ReadonlySet<string>;
 }
 
-const ItemRecipes = memo(function ItemRecipes({ item, recipes, active, disabled }: ItemRecipesProps) {
+const EMPTY: ReadonlySet<string> = new Set();
+
+const ItemRecipes = memo(function ItemRecipes({ item, recipes, active, disabled, locked }: ItemRecipesProps) {
   const t = useT();
   const data = useData();
   const toggleRecipe = useStore((s) => s.toggleRecipe);
@@ -109,10 +116,11 @@ const ItemRecipes = memo(function ItemRecipes({ item, recipes, active, disabled 
                 checked={!disabled.has(r.id)}
                 onChange={() => toggleRecipe(r)}
               />
-              <div className={`min-w-0 flex-1 ${disabled.has(r.id) ? 'opacity-50' : ''}`}>
+              <div className={`min-w-0 flex-1 ${disabled.has(r.id) || locked.has(r.id) ? 'opacity-50' : ''}`}>
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{r.name}</span>
                   {r.alternative && <Badge tone="amber">{t.alternativeRecipe}</Badge>}
+                  {locked.has(r.id) && <Badge tone="zinc">{`🔒 ${t.notResearched}`}</Badge>}
                   <span className="text-xs text-zinc-500">{r.tags.map((tag) => data.tagNames.get(tag) ?? tag).join(', ')}</span>
                   {active.has(r.id) && (
                     <Badge tone="green" className="ml-auto">

@@ -45,8 +45,12 @@ export function minersFor(
   plan: Selection,
   itemId: ItemId,
   perMin: number,
+  lock?: { buildings: ReadonlySet<string> },
 ): MinerCount | undefined {
-  const options = minersOf(l, itemId);
+  // Following the game: only miners it can build (all of them when none is unlocked yet, so a count still shows).
+  const all = minersOf(l, itemId);
+  const unlocked = lock ? all.filter((m) => !lock.buildings.has(m.id)) : all;
+  const options = unlocked.length ? unlocked : all;
   const miner = options.find((m) => m.id === plan.minerByItem?.[itemId]) ?? options[0];
   return miner && { miner, count: perMin / (outputOf(miner, itemId) * researchBonus(miner, plan.research)) };
 }
@@ -55,12 +59,17 @@ export function minersFor(
  * Fluid that core mining needs for mining these raw item rates with the chosen miners. Mining Efficiency
  * divides it by (1 + 0.1 × level): the miners get more ore out of the same fracked vein.
  */
-export function coreMiningDemand(l: Logistics, plan: Selection, mined: Iterable<[ItemId, number]>): Map<ItemId, number> {
+export function coreMiningDemand(
+  l: Logistics,
+  plan: Selection,
+  mined: Iterable<[ItemId, number]>,
+  lock?: { buildings: ReadonlySet<string> },
+): Map<ItemId, number> {
   const out = new Map<ItemId, number>();
   const efficiency = 1 + 0.1 * Math.max(0, plan.research?.mining ?? 0);
   for (const [itemId, perMin] of mined) {
     if (!(perMin > 0)) continue;
-    const m = minersFor(l, plan, itemId, perMin);
+    const m = minersFor(l, plan, itemId, perMin, lock);
     const fluid = m?.miner.coreMiningFluid?.find((c) => c.itemId === itemId);
     if (!m || !fluid) continue;
     out.set(fluid.element, (out.get(fluid.element) ?? 0) + (m.count * fluid.perMin) / efficiency);

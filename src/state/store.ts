@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { GameProgress } from '../core/gameProgress';
 import { emptyPlan, type Plan, type Target } from '../core/plan';
 import {
   applySettingsEdit,
@@ -70,6 +71,8 @@ export interface AppState {
   ownPlan: Plan;
   /** Settings shared by all factories of the workspace (local or group). */
   settings: Settings;
+  /** Research state of the open group's game (game mod), or undefined. Set with setGameProgress. Not persisted. */
+  game?: GameProgress;
   /** Where setting changes go: the shared settings ('all', default) or only the active factory. Not persisted. */
   settingsScope: SettingsScope;
   setSettingsScope(scope: SettingsScope): void;
@@ -140,8 +143,14 @@ const isEmptyPlan = (p: Plan) => JSON.stringify(p) === JSON.stringify(emptyPlan(
 export const syncedFactories = (s: Pick<AppState, 'factories' | 'activeId' | 'ownPlan'>): Factory[] =>
   s.factories.map((f) => (f.id === s.activeId && f.plan !== s.ownPlan ? { ...f, plan: s.ownPlan } : f));
 
+/** Game progress of the open group; resolved plans follow it (see resolvePlan). */
+let gameProgress: GameProgress | undefined;
+
 /** State for a new stored plan of the active factory (or new shared settings). */
-const withOwn = (ownPlan: Plan, settings: Settings) => ({ ownPlan, settings, plan: resolvePlan(ownPlan, settings) });
+const withOwn = (ownPlan: Plan, settings: Settings) => ({ ownPlan, settings, plan: resolvePlan(ownPlan, settings, gameProgress) });
+
+/** The plan of the active factory resolved with the current game progress (for code outside the store). */
+export const resolveActive = (ownPlan: Plan, settings: Settings) => resolvePlan(ownPlan, settings, gameProgress);
 
 /** Applies an edit of the resolved plan: own fields to the factory, setting changes to `settingsScope`. */
 function editPlan(s: AppState, fn: (plan: Plan) => Plan): Partial<AppState> | AppState {
@@ -421,3 +430,11 @@ useStore.subscribe((s, prev) => {
 
 /** Mode of the active factory. */
 export const useMode = () => useStore((s) => kindOf(s.factories.find((f) => f.id === s.activeId)));
+
+/** Sets the game progress of the open group (undefined: none) and re-resolves the active plan. */
+export function setGameProgress(game: GameProgress | undefined): void {
+  const same = game === gameProgress || (!!game && !!gameProgress && JSON.stringify(game) === JSON.stringify(gameProgress));
+  if (same) return;
+  gameProgress = game;
+  withoutUndo(() => useStore.setState((s) => ({ game, plan: resolvePlan(s.ownPlan, s.settings, game) })));
+}

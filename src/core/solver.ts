@@ -1,6 +1,7 @@
 import { inputsFor, POWER_TAG_PREFIX, type GameData, type ItemId, type Machine, type Recipe, type RecipeId } from './model';
 import { isRecipeEnabled, type Plan } from './plan';
 import { craftsPerMinute, isHandMachine, machineFor } from './machines';
+import { planLock } from './gameProgress';
 import { coreMiningDemand } from './logistics';
 import { targetProducer, targetRates } from './targets';
 
@@ -105,8 +106,9 @@ export function buildProblem(data: GameData, plan: Plan, strict = true, options:
   const limits = activeLimits(data, plan);
 
   const recipes: Problem['recipes'] = [];
+  const lock = planLock(data, plan);
   for (const recipe of data.recipes.values()) {
-    if (!isRecipeEnabled(plan, recipe)) continue;
+    if (!isRecipeEnabled(plan, recipe, lock)) continue;
     if (!powerRecipeAllowed(recipe, plan)) continue;
     const machine = machineFor(data, plan, recipe);
     if (!machine) continue;
@@ -242,7 +244,7 @@ export function solvePlan(highs: LpSolver, data: GameData, plan: Plan): SolveRes
     // again with that demand until it settles (the fracking liquid chain itself mines no ore).
     if (plan.coreMining && data.logistics) {
       for (let i = 0; i < 4 && solution.Status === 'Optimal'; i++) {
-        const next = coreMiningDemand(data.logistics, plan, minedRates(data, plan, problem, solution));
+        const next = coreMiningDemand(data.logistics, plan, minedRates(data, plan, problem, solution), planLock(data, plan));
         if (sameRates(next, demand)) break;
         demand = next;
         ({ p: problem, sol: solution } = run(demand));

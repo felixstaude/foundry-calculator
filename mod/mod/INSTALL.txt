@@ -1,0 +1,13 @@
+Research Sync (Foundry Calculator) - Installation
+
+1. FOUNDRY schließen.
+2. Den Ordner "felixstaude.ResearchSync" aus diesem ZIP in den Mods-Ordner von FOUNDRY kopieren:
+   Steam -> Rechtsklick auf FOUNDRY -> Verwalten -> Lokale Dateien durchsuchen -> Ordner "Mods"
+   (gibt es den Ordner "Mods" noch nicht, einfach anlegen).
+3. FOUNDRY starten, im Hauptmenü unter "Mods" prüfen, dass "Research Sync" aktiviert ist.
+4. Auf https://foundry.felixstaude.de deine Gruppe öffnen, im Gruppen-Menü "Mod-Code erzeugen".
+5. Im Spiel Numpad 0 drücken, den 10-stelligen Mod-Code eintragen (oder "Einfügen") und "Verbinden".
+
+Die Mod ist nur für dein Spiel (Client): der Server und die anderen Spieler brauchen sie nicht.
+Sie sendet nur die Namen deiner fertigen Forschungen an foundry.felixstaude.de, sonst nichts.
+Die Taste lässt sich im Hauptmenü unter Mods -> Research Sync ändern.

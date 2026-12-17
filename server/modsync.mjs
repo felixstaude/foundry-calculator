@@ -64,12 +64,27 @@ export function parseReport(body) {
   return { code, value: { game, research: r, unlocks: u, levels: l } };
 }
 
+/**
+ * Key for per-address limits: IPv4 as is, IPv6 by its /64 network (one connection usually owns a whole /64, so
+ * single IPv6 addresses would be free to change for every guess).
+ */
+export function addressKey(ip) {
+  const a = String(ip ?? '').trim().replace(/^::ffff:(?=\d+\.\d+\.\d+\.\d+$)/i, '');
+  if (!a.includes(':')) return a;
+  const [head, tail = ''] = a.split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = a.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return `${groups.slice(0, 4).map((g) => g.toLowerCase().replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
+
 /** Sliding-window counter per key. */
 export function windowCounter(limit, windowMs, now = Date.now) {
   const hits = new Map();
   const recent = (key) => (hits.get(key) ?? []).filter((t) => now() - t < windowMs);
   return {
     full: (key) => recent(key).length >= limit,
+    any: (key) => recent(key).length > 0,
     add: (key) => {
       const list = recent(key);
       list.push(now());
@@ -87,13 +102,22 @@ const sameReport = (a, b) =>
  * `hub.setKey(code, key, value)` writes one and tells the group's open clients.
  * Returns [status, body].
  */
-export function createModSync(store, hub, { now = Date.now, maxMisses = 10, missWindowMs = 600_000, minIntervalMs = 2000 } = {}) {
+export function createModSync(
+  store,
+  hub,
+  { now = Date.now, maxMisses = 10, missWindowMs = 600_000, minIntervalMs = 2000, maxGlobalMisses = 1000 } = {},
+) {
   const misses = windowCounter(maxMisses, missWindowMs, now);
+  // Guessing from many addresses: once there are many unknown codes per hour overall, an address with any miss
+  // in its window gets no further lookup.
+  const globalMisses = windowCounter(maxGlobalMisses, 3_600_000, now);
   const requests = windowCounter(60, 60_000, now);
   const lastWrite = new Map();
 
-  function report(ip, raw) {
+  function report(address, raw) {
+    const ip = addressKey(address);
     if (requests.full(ip) || misses.full(ip)) return [429, { error: 'rate_limited' }];
+    if (globalMisses.full('*') && misses.any(ip)) return [429, { error: 'rate_limited' }];
     requests.add(ip);
     let body;
     try {
@@ -106,6 +130,7 @@ export function createModSync(store, hub, { now = Date.now, maxMisses = 10, miss
     const row = store.modGroup.get(parsed.code);
     if (!row) {
       misses.add(ip);
+      globalMisses.add('*');
       return [404, { error: 'unknown_code' }];
     }
     const t = now();

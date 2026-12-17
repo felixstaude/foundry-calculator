@@ -7,7 +7,7 @@ import { randomInt } from 'node:crypto';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { WebSocketServer } from 'ws';
-import { createModSync, MAX_BODY as MAX_MOD_BODY } from './modsync.mjs';
+import { addressKey, createModSync, MAX_BODY as MAX_MOD_BODY } from './modsync.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 const PORT = Number(process.env.PORT ?? 3200);
@@ -343,7 +343,7 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
 
   const wss = new WebSocketServer({ server, path: '/api/ws', maxPayload: MAX_MESSAGE });
   wss.on('connection', (ws, req) => {
-    ws.ip = ipOf(req);
+    ws.ip = addressKey(ipOf(req));
     ws.alive = true;
     ws.on('pong', () => (ws.alive = true));
     ws.on('message', (data) => {

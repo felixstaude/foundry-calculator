@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stand-ins for the game types the mod names, only for the check build without the game (see src/ResearchSync.csproj). -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Main</AssemblyName>
+    <LangVersion>9.0</LangVersion>
+  </PropertyGroup>
+</Project>

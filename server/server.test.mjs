@@ -193,4 +193,22 @@ test('guessing mod codes and writing too often are limited', async () => {
   assert.equal(writes.length, 2);
   t += 600_001;
   assert.equal(sync.report('ip', body('1111111111', ['b']))[0], 200);
+
+  // Many addresses guessing: after the overall budget, an address with a miss gets no second try.
+  const wide = createModSync(store, hub, { now: () => t, maxGlobalMisses: 2 });
+  assert.equal(wide.report('a', body('2222222222'))[0], 404);
+  assert.equal(wide.report('b', body('2222222222'))[0], 404);
+  assert.equal(wide.report('a', body('2222222222'))[0], 429);
+  assert.equal(wide.report('c', body('2222222222'))[0], 404);
+  t += 2001;
+  assert.equal(wide.report('d', body('1111111111', ['c']))[0], 200);
+});
+
+test('limits count IPv6 addresses by their /64 network', async () => {
+  const { addressKey } = await import('./modsync.mjs');
+  assert.equal(addressKey('203.0.113.7'), '203.0.113.7');
+  assert.equal(addressKey('::ffff:203.0.113.7'), '203.0.113.7');
+  assert.equal(addressKey('2a01:4f8:231:710::2'), '2a01:4f8:231:710::/64');
+  assert.equal(addressKey('2a01:04f8:0231:0710:dead:beef:1:2'), '2a01:4f8:231:710::/64');
+  assert.equal(addressKey('2a01:4f8::1'), '2a01:4f8:0:0::/64');
 });

@@ -7,3 +7,6 @@ dist-groups/
 server/node_modules/
 server/data/
 dist-live/
+mod/**/bin/
+mod/**/obj/
+mod/dist/

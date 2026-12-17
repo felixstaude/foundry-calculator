@@ -1,0 +1,12 @@
+{
+  "identifier": "felixstaude.ResearchSync",
+  "displayName": "Research Sync (Foundry Calculator)",
+  "description": "Sends your finished research to your group on foundry.felixstaude.de, so the calculator plans only with what you have unlocked. Press Numpad 0 in a game and enter the mod code from the website's group menu.",
+  "modType": "Client",
+  "thumbnail": "",
+  "assetBundles": [],
+  "assemblies": [
+    "felixstaude.ResearchSync.dll"
+  ],
+  "dependsOn": []
+}

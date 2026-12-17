@@ -2,7 +2,7 @@
 
 The GitHub Pages build stays as it is (no groups). This folder runs the same app with groups on an own server:
 `server/server.mjs` serves the build made by `npm run build:groups` and syncs group workspaces over WebSocket
-(`/api/ws`), stored in SQLite (`node:sqlite`, Node 22.13+). Group codes are 10 characters (`K7QMX-4PR9T`); anyone with
+(`/api/ws`), stored in SQLite (`node:sqlite`, Node 22.13+). Group codes are 10 digits (`48213-90577`); anyone with
 the code can read and change the group. Groups unused for 180 days are deleted.
 
 Setup on a Debian server with nginx and certbot (once, as root):

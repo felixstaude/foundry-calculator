@@ -43,9 +43,9 @@ async function client() {
   };
 }
 
-test('creates a group with a 10 character code', async () => {
+test('creates a group with a 10 digit code', async () => {
   const code = await create({ 'f|a|name': 'A' });
-  assert.match(code, /^[23456789A-HJKMNP-Z]{10}$/);
+  assert.match(code, /^\d{10}$/);
 });
 
 test('two clients see each other\'s ops; the sender gets an ack', async () => {
@@ -70,7 +70,7 @@ test('two clients see each other\'s ops; the sender gets an ack', async () => {
 
 test('unknown codes and bad ops are refused', async () => {
   const a = await client();
-  a.send({ t: 'join', code: 'ZZZZZZZZZZ' });
+  a.send({ t: 'join', code: '0000000000' });
   assert.equal((await a.next('error')).error, 'not_found');
   const code = await create({});
   a.send({ t: 'join', code });
@@ -82,4 +82,14 @@ test('unknown codes and bad ops are refused', async () => {
 
 test('serves the API health check', async () => {
   assert.equal((await fetch(`${base}/api/health`)).status, 200);
+});
+
+test('guessing codes is limited per address', async () => {
+  const { createHub } = await import('./server.mjs');
+  const store = { get: { get: () => undefined }, touch: { run() {} } };
+  const hub = createHub(store, { maxMisses: 3 });
+  const sent = [];
+  const ws = { ip: '1.2.3.4', readyState: 1, send: (m) => sent.push(JSON.parse(m).error) };
+  for (let i = 0; i < 5; i++) hub.onMessage(ws, { t: 'join', code: '1234567890' });
+  assert.deepEqual(sent, ['not_found', 'not_found', 'not_found', 'rate_limited', 'rate_limited']);
 });

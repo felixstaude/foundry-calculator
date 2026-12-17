@@ -173,7 +173,8 @@ class Connection {
     } else if (m.t === 'peers') {
       useGroups.setState({ peers: m.n as number });
     } else if (m.t === 'error') {
-      if (m.error === 'not_found') {
+      // Unknown code, or too many unknown codes tried from this address: stop retrying.
+      if (m.error === 'not_found' || m.error === 'rate_limited') {
         useGroups.setState({ status: 'not_found' });
         this.ws?.close();
       } else if (m.id !== undefined) {

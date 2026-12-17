@@ -300,7 +300,7 @@ export const en = {
   groupCreate: 'New group from my factories',
   groupJoin: 'Join',
   groupCodeLabel: 'Group code',
-  groupCodePlaceholder: 'e.g. K7QMX-4PR9T',
+  groupCodePlaceholder: 'e.g. 48213-90577',
   groupOnline: '{n} online',
   groupConnecting: 'Connecting…',
   groupOffline: 'Offline – changes are sent when the connection is back',

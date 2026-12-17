@@ -129,10 +129,14 @@ export function rebaseSnapshot(snap: Snapshot, id: string, ops: readonly Op[]): 
   return { settings: ws.settings, plan: ws.factories[0]?.plan ?? snap.plan };
 }
 
-/** Group codes: 10 characters without look-alikes (no 0/O, 1/I/L), shown as XXXXX-XXXXX. */
-export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
+/**
+ * Group codes: 10 digits, shown as 12345-67890 (easy to type in the game mod too). The first groups had
+ * 10 letters/digits without look-alikes; those codes keep working.
+ */
+const LEGACY_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
 export const normalizeCode = (input: string): string | undefined => {
   const c = input.toUpperCase().replace(/[^0-9A-Z]/g, '');
-  return c.length === 10 && [...c].every((ch) => CODE_ALPHABET.includes(ch)) ? c : undefined;
+  if (/^\d{10}$/.test(c)) return c;
+  return c.length === 10 && [...c].every((ch) => LEGACY_ALPHABET.includes(ch)) ? c : undefined;
 };
 export const formatCode = (code: string) => `${code.slice(0, 5)}-${code.slice(5)}`;

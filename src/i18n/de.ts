@@ -290,7 +290,7 @@ export const de: typeof en = {
   groupCreate: 'Neue Gruppe aus meinen Fabriken',
   groupJoin: 'Beitreten',
   groupCodeLabel: 'Gruppencode',
-  groupCodePlaceholder: 'z. B. K7QMX-4PR9T',
+  groupCodePlaceholder: 'z. B. 48213-90577',
   groupOnline: '{n} online',
   groupConnecting: 'Verbinde …',
   groupOffline: 'Offline – Änderungen werden nachgereicht, sobald die Verbindung wieder steht',

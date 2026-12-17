@@ -23,12 +23,12 @@ test('two people plan the same factories through a group code', async ({ browser
   await a.getByRole('button', { name: 'Gruppe', exact: true }).click();
   await a.getByRole('button', { name: 'Neue Gruppe aus meinen Fabriken' }).click();
   const code = (await a.getByRole('dialog', { name: 'Gruppe' }).locator('.font-mono.text-base').textContent())!;
-  expect(code).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
+  expect(code).toMatch(/^\d{5}-\d{5}$/);
   await a.keyboard.press('Escape');
 
   const b = await open(browser);
   await b.getByRole('button', { name: 'Gruppe', exact: true }).click();
-  await b.getByLabel('Gruppencode').fill(code.toLowerCase());
+  await b.getByLabel('Gruppencode').fill(code.replace('-', ' '));
   await b.getByRole('button', { name: 'Beitreten' }).click();
   await expect(b.getByLabel('Rate in Stück pro Minute: Forschungspaket I')).toBeVisible();
   await expect(a.getByRole('button', { name: new RegExp(code) })).toContainText('2');

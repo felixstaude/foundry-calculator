@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using HarmonyLib;
 using UnityEngine;
@@ -22,10 +23,26 @@ namespace ResearchSync
         public static void Warn(string message) => Debug.LogWarning($"[{Name}] {message}");
     }
 
-    /// <summary>Starts the mod's behaviour when a world has been loaded.</summary>
-    [HarmonyPatch(typeof(GameCamera), nameof(GameCamera.OnGameInitializationDone))]
+    /// <summary>
+    /// Starts the mod's behaviour when a world has been loaded. The target is looked up by name, like every other game
+    /// member the mod uses (see Game), so the DLL does not depend on the exact build of the game's Main.dll.
+    /// </summary>
+    [HarmonyPatch]
     internal static class StartPatch
     {
+        private static MethodBase TargetMethod() => AccessTools.Method("GameCamera:OnGameInitializationDone");
+
+        /// <summary>Skips the patch (with a log line) instead of failing the mod load when a game update renamed it.</summary>
+        private static bool Prepare()
+        {
+            bool found = TargetMethod() != null;
+            if (!found)
+            {
+                Plugin.Warn("GameCamera.OnGameInitializationDone not found (game update?): the mod stays inactive");
+            }
+            return found;
+        }
+
         private static void Postfix()
         {
             try
@@ -35,6 +52,61 @@ namespace ResearchSync
             catch (Exception e)
             {
                 Plugin.Warn($"start failed: {e}");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The few game members the mod calls, looked up by name once. A missing one is logged and skipped, so a game
+    /// update can at worst disable a detail (cursor, input check), never crash the game.
+    /// </summary>
+    internal static class Game
+    {
+        private static readonly MethodInfo AddCursor = AccessTools.Method("GlobalStateManager:addCursorRequirement");
+        private static readonly MethodInfo RemoveCursor = AccessTools.Method("GlobalStateManager:removeCursorRequirement");
+        private static readonly MethodInfo InputFocused = AccessTools.Method("GlobalStateManager:IsInputFieldFocused");
+
+        public static void Cursor(bool take)
+        {
+            MethodInfo m = take ? AddCursor : RemoveCursor;
+            if (m != null && m.GetParameters().Length == 0)
+            {
+                m.Invoke(null, null);
+            }
+            else
+            {
+                Plugin.Warn("GlobalStateManager cursor methods not found");
+            }
+        }
+
+        public static bool InputFieldFocused()
+        {
+            try
+            {
+                return InputFocused != null && InputFocused.GetParameters().Length == 0 && InputFocused.Invoke(null, null) is bool b && b;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>Value of a mod setting (a field or a property named value, depending on the game build).</summary>
+        public static T Setting<T>(object setting, T fallback)
+        {
+            if (setting == null)
+            {
+                return fallback;
+            }
+            try
+            {
+                Type t = setting.GetType();
+                object v = AccessTools.Field(t, "value")?.GetValue(setting) ?? AccessTools.Property(t, "value")?.GetValue(setting);
+                return v is T typed ? typed : fallback;
+            }
+            catch (Exception)
+            {
+                return fallback;
             }
         }
     }
@@ -161,14 +233,14 @@ namespace ResearchSync
         {
             try
             {
-                if (UnityEngine.Input.GetKeyDown(Config.Input.openKey.value) && !windowOpen && !GlobalStateManager.IsInputFieldFocused())
+                if (UnityEngine.Input.GetKeyDown(Game.Setting(Config.Input.openKey, KeyCode.Keypad0)) && !windowOpen && !Game.InputFieldFocused())
                 {
                     SetWindow(true);
                 }
                 if (Time.realtimeSinceStartup >= nextPoll)
                 {
                     nextPoll = Time.realtimeSinceStartup + PollSeconds;
-                    if (Config.Sync.enabled.value)
+                    if (Game.Setting(Config.Sync.enabled, true))
                     {
                         Poll(false);
                     }
@@ -198,12 +270,12 @@ namespace ResearchSync
             {
                 if (open && !cursorTaken)
                 {
-                    GlobalStateManager.addCursorRequirement();
+                    Game.Cursor(true);
                     cursorTaken = true;
                 }
                 else if (!open && cursorTaken)
                 {
-                    GlobalStateManager.removeCursorRequirement();
+                    Game.Cursor(false);
                     cursorTaken = false;
                 }
             }

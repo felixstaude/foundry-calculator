@@ -95,6 +95,7 @@ export const de: typeof en = {
   machineType: 'Maschine',
   count: 'Anzahl',
   miners: 'Miner',
+  pumps: 'Pumpen',
   minerFor: 'Miner für',
   logisticsMissing: 'Für diese Spielversion gibt es noch keine Daten zu Bändern und Minern.',
   research: 'Forschung',

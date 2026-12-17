@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stand-ins for the game types the mod names, only for the check build without the game (see src/ResearchSync.csproj). -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Main</AssemblyName>
+    <!-- The game's Main.dll has version 0.0.0.0. -->
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <FileVersion>0.0.0.0</FileVersion>
+    <LangVersion>9.0</LangVersion>
+  </PropertyGroup>
+</Project>

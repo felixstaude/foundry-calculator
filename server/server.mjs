@@ -15,8 +15,8 @@ const DATA_DIR = resolve(process.env.DATA_DIR ?? join(here, 'data'));
 const STATIC_DIR = resolve(process.env.STATIC_DIR ?? join(here, '..', 'dist'));
 const TTL_DAYS = Number(process.env.GROUP_TTL_DAYS ?? 180);
 
-export const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';
-const CODE_RE = new RegExp(`^[${CODE_ALPHABET}]{10}$`);
+// New codes are 10 digits; the first groups got 10 letters/digits without look-alikes and keep working.
+const CODE_RE = /^(\d{10}|[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{10})$/;
 const MAX_KEY = 400;
 const MAX_VALUE = 64 * 1024;
 const MAX_DOC = 8 * 1024 * 1024;
@@ -71,14 +71,19 @@ export function applyOps(doc, ops) {
 export function newCode(exists) {
   for (;;) {
     let c = '';
-    for (let i = 0; i < 10; i++) c += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+    for (let i = 0; i < 10; i++) c += String(randomInt(10));
     if (!exists(c)) return c;
   }
 }
 
 // ---------- Live groups ----------
 
-export function createHub(store, { now = Date.now } = {}) {
+export function createHub(store, { now = Date.now, maxMisses = 20, missWindowMs = 600_000 } = {}) {
+  // Guessing codes: after `maxMisses` unknown codes per IP in the window, joins from that IP are refused.
+  const misses = new Map();
+  const blocked = (ip) => (misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs).length >= maxMisses;
+  const miss = (ip) => misses.set(ip, [...(misses.get(ip) ?? []).filter((t) => now() - t < missWindowMs), now()]);
+
   /** code -> { doc, seq, clients: Set<ws>, dirty, timer } */
   const live = new Map();
 
@@ -123,8 +128,12 @@ export function createHub(store, { now = Date.now } = {}) {
   function onMessage(ws, msg) {
     if (msg.t === 'join') {
       if (ws.group) leave(ws);
+      if (blocked(ws.ip)) return send(ws, { t: 'error', error: 'rate_limited' });
       const g = typeof msg.code === 'string' && CODE_RE.test(msg.code) ? load(msg.code) : undefined;
-      if (!g) return send(ws, { t: 'error', error: 'not_found' });
+      if (!g) {
+        miss(ws.ip);
+        return send(ws, { t: 'error', error: 'not_found' });
+      }
       ws.group = g;
       g.clients.add(ws);
       send(ws, { t: 'state', code: g.code, seq: g.seq, doc: g.doc });
@@ -219,7 +228,9 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
   hub.expire();
   const expiry = setInterval(() => hub.expire(), 86_400_000);
   const canCreate = rateLimiter(30, 3_600_000);
-  const ipOf = (req) => (req.headers['x-forwarded-for']?.split(',')[0] ?? req.socket.remoteAddress ?? '').trim();
+  // Behind nginx (server listens on localhost): the last X-Forwarded-For entry is the address nginx saw;
+  // earlier entries come from the client and can be forged.
+  const ipOf = (req) => (req.headers['x-forwarded-for']?.split(',').at(-1) ?? req.socket.remoteAddress ?? '').trim();
 
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -252,7 +263,8 @@ export function startServer({ port = PORT, host = HOST, dataDir = DATA_DIR } = {
   });
 
   const wss = new WebSocketServer({ server, path: '/api/ws', maxPayload: MAX_MESSAGE });
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    ws.ip = ipOf(req);
     ws.alive = true;
     ws.on('pong', () => (ws.alive = true));
     ws.on('message', (data) => {

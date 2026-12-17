@@ -48,6 +48,8 @@ describe('group document', () => {
   });
 
   it('reads codes with or without dash, in any case', () => {
+    expect(normalizeCode('48213-90577')).toBe('4821390577');
+    expect(normalizeCode('482 139 0577')).toBe('4821390577');
     expect(normalizeCode('k7qmx-4pr9t')).toBe('K7QMX4PR9T');
     expect(normalizeCode('K7QMX4PR9')).toBeUndefined();
     expect(normalizeCode('O0000-11111')).toBeUndefined();

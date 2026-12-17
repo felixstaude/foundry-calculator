@@ -1,0 +1,16 @@
+Research Loop - Installation
+
+1. FOUNDRY schließen.
+2. Den Ordner "felixstaude.ResearchLoop" aus diesem ZIP in den Mods-Ordner von FOUNDRY kopieren:
+   Steam -> Rechtsklick auf FOUNDRY -> Verwalten -> Lokale Dateien durchsuchen -> Ordner "Mods"
+   (gibt es den Ordner "Mods" noch nicht, einfach anlegen).
+3. FOUNDRY starten, im Hauptmenü unter "Mods" prüfen, dass "Research Loop" aktiviert ist.
+4. Im Spiel Numpad 1 drücken, Endlos-Forschungen in der gewünschten Reihenfolge hinzufügen
+   (auch mehrmals, z. B. Pumpjack, Pumpjack, Mining) und "Loop aktiv" anhaken.
+
+Sobald die Forschungswarteschlange leer ist, reiht die Mod den nächsten Schritt ein. Was du selbst
+einreihst, kommt immer zuerst. Jede Welt hat ihren eigenen Loop.
+Die Taste lässt sich im Hauptmenü unter Mods -> Research Loop ändern.
+
+Installation (English): copy the folder "felixstaude.ResearchLoop" into FOUNDRY's "Mods" folder,
+start the game, press Numpad 1, add endless research in the order you want and tick "Loop on".

@@ -10,3 +10,6 @@ dist-live/
 mod/**/bin/
 mod/**/obj/
 mod/dist/
+research-loop/**/bin/
+research-loop/**/obj/
+research-loop/dist/

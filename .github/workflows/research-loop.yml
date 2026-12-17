@@ -1,0 +1,24 @@
+name: Research Loop mod
+
+on:
+  push:
+    branches: [main]
+    paths: ['research-loop/**', '.github/workflows/research-loop.yml']
+  pull_request:
+    paths: ['research-loop/**', '.github/workflows/research-loop.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  # Compiles the mod without the game (Unity reference assemblies + stand-ins for the mod setting types) and tests
+  # the loop logic. The mod DLL for the game is built with research-loop/build.sh.
+  mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build research-loop/src/ResearchLoop.csproj -c Release -p:CheckBuild=true -warnaserror
+      - run: dotnet run --project research-loop/tests

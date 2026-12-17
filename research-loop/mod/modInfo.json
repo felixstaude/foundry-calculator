@@ -1,0 +1,12 @@
+{
+  "identifier": "felixstaude.ResearchLoop",
+  "displayName": "Research Loop",
+  "description": "Loops endless research (Mining Efficiency, Pumpjack Efficiency, endless research of other mods): set an order once, the mod queues the next step whenever the research queue is empty. Press Numpad 1 in a game.",
+  "modType": "Client",
+  "thumbnail": "",
+  "assetBundles": [],
+  "assemblies": [
+    "felixstaude.ResearchLoop.dll"
+  ],
+  "dependsOn": []
+}

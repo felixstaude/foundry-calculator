@@ -100,6 +100,7 @@ export const en = {
   machineType: 'Machine',
   count: 'Count',
   miners: 'Miners',
+  pumps: 'Pumps',
   minerFor: 'Miner for',
   logisticsMissing: 'Belt and miner data is not available for this game version yet.',
   research: 'Research',

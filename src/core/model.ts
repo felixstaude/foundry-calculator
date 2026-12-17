@@ -77,6 +77,8 @@ export interface Miner {
   outputs: { itemId: ItemId; perMin: number }[];
   /** Which endless research boosts this miner: Mining Efficiency or Pumpjack Efficiency (+10 % per level). */
   research: MinerResearch;
+  /** Liquid intake that pumps water from a lake: counted as pump, not as miner. */
+  pump?: boolean;
   /** Rate not confirmed in game yet (e.g. endless miners without power cores). */
   unverified?: boolean;
   /** Core mining (ore vein miners): fluid per miner and minute while mining an item. */

@@ -69,9 +69,17 @@ function MiningCard({ result }: { result: SolveResult }) {
   const mining = useMining(result);
   if (!data.logistics) return null;
   if (mining.length === 0) return null;
-  const total = mining.reduce((s, m) => s + wholeMachines(m.mined.count), 0);
+  const count = (pump: boolean) =>
+    mining.reduce((s, m) => s + (!!m.mined.miner.pump === pump ? wholeMachines(m.mined.count) : 0), 0);
+  const miners = count(false);
+  const pumps = count(true);
+  const title = [
+    t.mining,
+    ...(miners > 0 || pumps === 0 ? [`${f.num(miners)} ${t.miners}`] : []),
+    ...(pumps > 0 ? [`${f.num(pumps)} ${t.pumps}`] : []),
+  ].join(' · ');
   return (
-    <Card title={`${t.mining} · ${f.num(total)} ${t.miners}`}>
+    <Card title={title}>
       <table className="w-full text-sm">
         <tbody>
           {mining.map((m) => {

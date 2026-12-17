@@ -93,7 +93,7 @@ class Connection {
   private timer?: ReturnType<typeof setTimeout>;
   private unsub: () => void;
 
-  constructor(readonly code: string, cached: { server: Doc; pending: Batch[] } | undefined) {
+  constructor(readonly code: string, cached: { server: Doc; pending: Batch[] } | undefined, seeded = false) {
     this.server = cached?.server ?? {};
     this.pending = cached?.pending ?? [];
     this.nextId = Math.max(0, ...this.pending.map((b) => b.id)) + 1;
@@ -101,6 +101,8 @@ class Connection {
     setGameProgress(gameOf(start));
     showWorkspace(withoutGameKeys(start), { activeId: cachedActive(code) });
     this.view = encodeWorkspace(workspaceOf(useStore.getState()));
+    // Keep the start state (e.g. a new group's seed) even if the server is not reached before a reload.
+    if (seeded) this.cache();
     this.unsub = useStore.subscribe((s, prev) => {
       if (s.factories === prev.factories && s.ownPlan === prev.ownPlan && s.settings === prev.settings && s.activeId === prev.activeId) return;
       if (s.activeId !== prev.activeId) saveActive(code, s.activeId);
@@ -259,7 +261,8 @@ export function openGroup(code: string, seed?: Doc) {
   if (!s.localStash) useStore.setState({ localStash: { factories: syncedFactories(s), activeId: s.activeId, settings: s.settings } });
   withoutUndo(() => useStore.setState({ history: {} }));
   useGroups.setState((g) => ({ active: code, groups: [code, ...g.groups.filter((c) => c !== code)], status: 'connecting', peers: 0, modCode: undefined }));
-  conn = new Connection(code, readCache(code) ?? (seed ? { server: seed, pending: [] } : undefined));
+  const cached = readCache(code);
+  conn = new Connection(code, cached ?? (seed ? { server: seed, pending: [] } : undefined), !cached && !!seed);
 }
 
 /** Back to this browser's own factories. */

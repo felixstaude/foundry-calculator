@@ -1,4 +1,5 @@
 import type { ItemId, MachineId, RecipeId, Tag } from './model';
+import type { Overrides } from './settings';
 
 export interface Target {
   itemId: ItemId;
@@ -41,6 +42,11 @@ export interface Plan {
   powerSource?: string;
   /** Show whole machine counts (rounded up) as the primary number. Display only. */
   roundMachines?: boolean;
+  /**
+   * Where this factory deviates from the shared settings (see core/settings.ts). Only in stored factory plans;
+   * the setting fields above then hold the resolved values in the plan the views and the solver get.
+   */
+  overrides?: Overrides;
 }
 
 export const emptyPlan = (): Plan => ({

@@ -1,6 +1,17 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { emptyPlan, type Plan, type Target } from '../core/plan';
+import {
+  applySettingsEdit,
+  emptySettings,
+  overridesFor,
+  pickSettings,
+  pruneOverrides,
+  resolvePlan,
+  stripSettings,
+  flattenSettings,
+  type Settings,
+} from '../core/settings';
 import type { Lang } from '../i18n';
 import { de } from '../i18n/de';
 import { en } from '../i18n/en';
@@ -20,7 +31,7 @@ import {
   type FactoryKind,
   type PartDemand,
 } from './factories';
-import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory } from './history';
+import { emptyHistory, recordEdit, redoEdit, undoEdit, type PlanHistory, type Snapshot } from './history';
 import { clearHash, readHash } from './share';
 
 export type TabId = 'overview' | 'production' | 'recipes' | 'graph' | 'codex' | 'power' | 'research';
@@ -42,16 +53,34 @@ export interface PowerCalc {
   battery?: string;
 }
 
+export type SettingsScope = 'all' | 'factory';
+
 export const POWER_UNIT_KW: Record<PowerUnit, number> = { kW: 1, MW: 1e3, GW: 1e6 };
 
 export interface AppState {
   /** Selected game data version, e.g. "v0.6.0.26518". Undefined = latest. */
   version?: string;
   lang: Lang;
-  /** Plan of the active factory. The copy in `factories` is only updated on switch and save. */
+  /**
+   * Plan of the active factory as the views and the solver use it: its own fields plus the shared settings with
+   * its overrides applied. Derived from `ownPlan` and `settings`; never set it alone.
+   */
   plan: Plan;
+  /** Stored plan of the active factory (own fields + overrides). The copy in `factories` is only updated on switch and save. */
+  ownPlan: Plan;
+  /** Settings shared by all factories of the workspace (local or group). */
+  settings: Settings;
+  /** Where setting changes go: the shared settings ('all', default) or only the active factory. Not persisted. */
+  settingsScope: SettingsScope;
+  setSettingsScope(scope: SettingsScope): void;
+  /** Drops the active factory's deviations from the shared settings. */
+  resetOverrides(): void;
+  /** Makes the active factory's deviations the shared settings. */
+  adoptOverrides(): void;
   factories: Factory[];
   activeId: string;
+  /** This browser's own factories while a group is open (then `factories` are the group's). */
+  localStash?: { factories: Factory[]; activeId: string; settings: Settings };
   /** Undo/redo per factory id. Not persisted. */
   history: Record<string, PlanHistory>;
   /** Factory opened from a shared link, to be named after its first target once item names are known. */
@@ -69,7 +98,7 @@ export interface AppState {
   showRecipesFor(itemName: string): void;
   setVersion(version: string | undefined): void;
   setLang(lang: Lang): void;
-  setPlan(plan: Plan): void;
+  /** Edits the active factory: `fn` gets and returns the resolved plan; setting changes go where `settingsScope` says. */
   updatePlan(fn: (plan: Plan) => Plan): void;
 
   addTarget(itemId: string, rate?: number): void;
@@ -108,8 +137,38 @@ const firstFactoryName = (lang?: string) => `${msgs(lang).factory} 1`;
 const isEmptyPlan = (p: Plan) => JSON.stringify(p) === JSON.stringify(emptyPlan());
 
 /** All factories with the live plan written into the active one. */
-export const syncedFactories = (s: Pick<AppState, 'factories' | 'activeId' | 'plan'>): Factory[] =>
-  s.factories.map((f) => (f.id === s.activeId && f.plan !== s.plan ? { ...f, plan: s.plan } : f));
+export const syncedFactories = (s: Pick<AppState, 'factories' | 'activeId' | 'ownPlan'>): Factory[] =>
+  s.factories.map((f) => (f.id === s.activeId && f.plan !== s.ownPlan ? { ...f, plan: s.ownPlan } : f));
+
+/** State for a new stored plan of the active factory (or new shared settings). */
+const withOwn = (ownPlan: Plan, settings: Settings) => ({ ownPlan, settings, plan: resolvePlan(ownPlan, settings) });
+
+/** Applies an edit of the resolved plan: own fields to the factory, setting changes to `settingsScope`. */
+function editPlan(s: AppState, fn: (plan: Plan) => Plan): Partial<AppState> | AppState {
+  const after = fn(s.plan);
+  if (after === s.plan) return s;
+  const r = applySettingsEdit(s.settings, s.ownPlan.overrides, pickSettings(s.plan), pickSettings(after), s.settingsScope);
+  const ownPlan = setOverrides(stripSettings(after), r.overrides);
+  if (r.shared === s.settings) return withOwn(ownPlan, s.settings);
+  // Other factories may now match the shared settings where they deviated.
+  const factories = s.factories.map((f) => {
+    if (f.id === s.activeId || !f.plan.overrides) return f;
+    const pruned = pruneOverrides(r.shared, f.plan.overrides);
+    return pruned === f.plan.overrides ? f : { ...f, plan: setOverrides(f.plan, pruned) };
+  });
+  return { ...withOwn(ownPlan, r.shared), factories };
+}
+
+const setOverrides = (plan: Plan, overrides: Plan['overrides']): Plan => {
+  const out = { ...plan };
+  if (overrides) out.overrides = overrides;
+  else delete out.overrides;
+  return out;
+};
+
+/** A plan from outside (link, file) as stored factory plan: settings that differ from the shared ones become overrides. */
+export const importPlan = (plan: Plan, shared: Settings): Plan =>
+  setOverrides(stripSettings(plan), overridesFor(shared, pickSettings(plan)));
 
 const browserLang = (): Lang =>
   typeof navigator !== 'undefined' && navigator.language?.startsWith('de') ? 'de' : 'en';
@@ -140,7 +199,17 @@ export const useStore = create<AppState>()(
     (set) => ({
       version: undefined,
       lang: initialLang,
-      plan: initialFactory.plan,
+      ...withOwn(initialFactory.plan, emptySettings()),
+      settingsScope: 'all',
+      setSettingsScope: (settingsScope) => set({ settingsScope }),
+      resetOverrides: () => set((s) => (s.ownPlan.overrides ? withOwn(setOverrides(s.ownPlan, undefined), s.settings) : s)),
+      adoptOverrides: () =>
+        set((s) => {
+          if (!s.ownPlan.overrides) return s;
+          const settings = pickSettings(s.plan);
+          const factories = s.factories.map((f) => (f.id === s.activeId || !f.plan.overrides ? f : { ...f, plan: setOverrides(f.plan, pruneOverrides(settings, f.plan.overrides)) }));
+          return { ...withOwn(setOverrides(s.ownPlan, undefined), settings), factories };
+        }),
       factories: [initialFactory],
       activeId: initialFactory.id,
       history: {},
@@ -154,47 +223,44 @@ export const useStore = create<AppState>()(
       showRecipesFor: (itemName) => set({ tab: 'recipes', recipeQuery: itemName }),
       setVersion: (version) => set({ version }),
       setLang: (lang) => set({ lang }),
-      setPlan: (plan) => set({ plan }),
-      updatePlan: (fn) => set((s) => ({ plan: fn(s.plan) })),
+      updatePlan: (fn) => set((s) => editPlan(s, fn)),
 
       addTarget: (itemId, rate = 60) =>
-        set((s) =>
-          s.plan.targets.some((t) => t.itemId === itemId)
-            ? s
-            : { plan: { ...s.plan, targets: [...s.plan.targets, { itemId, rate }] } },
-        ),
+        set((s) => editPlan(s, (p) => (p.targets.some((t) => t.itemId === itemId) ? p : { ...p, targets: [...p.targets, { itemId, rate }] }))),
       setTarget: (index, target) =>
-        set((s) => ({ plan: { ...s.plan, targets: s.plan.targets.map((t, i) => (i === index ? target : t)) } })),
-      removeTarget: (index) =>
-        set((s) => ({ plan: { ...s.plan, targets: s.plan.targets.filter((_, i) => i !== index) } })),
-      toggleInput: (itemId) => set((s) => ({ plan: { ...s.plan, inputs: toggle(s.plan.inputs, itemId) } })),
+        set((s) => editPlan(s, (p) => ({ ...p, targets: p.targets.map((t, i) => (i === index ? target : t)) }))),
+      removeTarget: (index) => set((s) => editPlan(s, (p) => ({ ...p, targets: p.targets.filter((_, i) => i !== index) }))),
+      toggleInput: (itemId) => set((s) => editPlan(s, (p) => ({ ...p, inputs: toggle(p.inputs, itemId) }))),
       toggleRecipe: (recipe) =>
-        set((s) => ({
-          plan: recipe.alternative
-            ? { ...s.plan, enabledAlternatives: toggle(s.plan.enabledAlternatives ?? [], recipe.id) }
-            : { ...s.plan, disabledRecipes: toggle(s.plan.disabledRecipes, recipe.id) },
-        })),
-      setTagMachine: (tag, machineId) =>
-        set((s) => ({ plan: { ...s.plan, tagMachine: { ...s.plan.tagMachine, [tag]: machineId } } })),
+        set((s) =>
+          editPlan(s, (p) =>
+            recipe.alternative
+              ? { ...p, enabledAlternatives: toggle(p.enabledAlternatives ?? [], recipe.id) }
+              : { ...p, disabledRecipes: toggle(p.disabledRecipes, recipe.id) },
+          ),
+        ),
+      setTagMachine: (tag, machineId) => set((s) => editPlan(s, (p) => ({ ...p, tagMachine: { ...p.tagMachine, [tag]: machineId } }))),
       setRecipeMachine: (recipeId, machineId) =>
-        set((s) => {
-          const recipeMachine = { ...s.plan.recipeMachine };
-          if (machineId) recipeMachine[recipeId] = machineId;
-          else delete recipeMachine[recipeId];
-          return { plan: { ...s.plan, recipeMachine } };
-        }),
-      setAllowHandCrafting: (allowHandCrafting) => set((s) => ({ plan: { ...s.plan, allowHandCrafting } })),
-      setBelt: (belt) => set((s) => ({ plan: { ...s.plan, belt } })),
-      setPipe: (pipe) => set((s) => ({ plan: { ...s.plan, pipe } })),
-      setMiner: (itemId, minerId) =>
-        set((s) => ({ plan: { ...s.plan, minerByItem: { ...s.plan.minerByItem, [itemId]: minerId } } })),
-      reset: () => set({ plan: emptyPlan() }),
+        set((s) =>
+          editPlan(s, (p) => {
+            const recipeMachine = { ...p.recipeMachine };
+            if (machineId) recipeMachine[recipeId] = machineId;
+            else delete recipeMachine[recipeId];
+            return { ...p, recipeMachine };
+          }),
+        ),
+      setAllowHandCrafting: (allowHandCrafting) => set((s) => editPlan(s, (p) => ({ ...p, allowHandCrafting }))),
+      setBelt: (belt) => set((s) => editPlan(s, (p) => ({ ...p, belt }))),
+      setPipe: (pipe) => set((s) => editPlan(s, (p) => ({ ...p, pipe }))),
+      setMiner: (itemId, minerId) => set((s) => editPlan(s, (p) => ({ ...p, minerByItem: { ...p.minerByItem, [itemId]: minerId } }))),
+      // Clears the factory's own plan and deviations; the shared settings stay.
+      reset: () => set((s) => withOwn(emptyPlan(), s.settings)),
 
       newFactory: () =>
         set((s) => {
           const kind = kindOf(s.factories.find((f) => f.id === s.activeId));
           const f = createFactory(nextFactoryName(s.factories, msgs(s.lang).factory), emptyPlan(), kind);
-          return { factories: [...syncedFactories(s), f], activeId: f.id, plan: f.plan };
+          return { factories: [...syncedFactories(s), f], activeId: f.id, ...withOwn(f.plan, s.settings) };
         }),
       setMode: (kind) =>
         set((s) => {
@@ -202,15 +268,15 @@ export const useStore = create<AppState>()(
           const factories = syncedFactories(s);
           const remembered = factories.find((f) => f.id === lastActive[kind]);
           const target = remembered && kindOf(remembered) === kind ? remembered : ofKind(factories, kind)[0];
-          if (target) return { factories, activeId: target.id, plan: target.plan };
+          if (target) return { factories, activeId: target.id, ...withOwn(target.plan, s.settings) };
           const f = createFactory(nextFactoryName(factories, msgs(s.lang).factory), emptyPlan(), kind);
-          return { factories: [...factories, f], activeId: f.id, plan: f.plan };
+          return { factories: [...factories, f], activeId: f.id, ...withOwn(f.plan, s.settings) };
         }),
       switchFactory: (id) =>
         set((s) => {
           const target = s.factories.find((f) => f.id === id);
           if (!target || id === s.activeId) return s;
-          return { factories: syncedFactories(s), activeId: id, plan: target.plan };
+          return { factories: syncedFactories(s), activeId: id, ...withOwn(target.plan, s.settings) };
         }),
       renameFactory: (id, name) => {
         const trimmed = name.trim();
@@ -223,7 +289,7 @@ export const useStore = create<AppState>()(
           if (i < 0) return s;
           const name = uniqueName(factories, `${factories[i].name} ${msgs(s.lang).copySuffix}`);
           const copy = createFactory(name, structuredClone(factories[i].plan), kindOf(factories[i]));
-          return { factories: factories.toSpliced(i + 1, 0, copy), activeId: copy.id, plan: copy.plan };
+          return { factories: factories.toSpliced(i + 1, 0, copy), activeId: copy.id, ...withOwn(copy.plan, s.settings) };
         }),
       deleteFactory: (id) =>
         set((s) => {
@@ -236,23 +302,23 @@ export const useStore = create<AppState>()(
           const kind = kindOf(s.factories.find((f) => f.id === id));
           const activeId = neighbourAfterDelete(ofKind(s.factories, kind), id) ?? factories[0].id;
           const active = factories.find((f) => f.id === activeId) ?? factories[0];
-          return { factories, history, activeId: active.id, plan: active.plan };
+          return { factories, history, activeId: active.id, ...withOwn(active.plan, s.settings) };
         }),
       addFactories: (added) =>
         set((s) =>
           added.length === 0
             ? s
-            : { factories: [...syncedFactories(s), ...added], activeId: added[0].id, plan: added[0].plan },
+            : { factories: [...syncedFactories(s), ...added], activeId: added[0].id, ...withOwn(added[0].plan, s.settings) },
         ),
       splitParts: (parts) =>
         set((s) => {
           const factories = splitPartFactories(syncedFactories(s), s.activeId, parts);
-          return { factories, plan: factories.find((f) => f.id === s.activeId)!.plan };
+          return { factories, ...withOwn(factories.find((f) => f.id === s.activeId)!.plan, s.settings) };
         }),
       mergeParts: (itemIds) =>
         set((s) => {
           const factories = mergePartFactories(syncedFactories(s), s.activeId, itemIds);
-          return { factories, plan: factories.find((f) => f.id === s.activeId)!.plan };
+          return { factories, ...withOwn(factories.find((f) => f.id === s.activeId)!.plan, s.settings) };
         }),
       nameSharedFactory: (name, kind) =>
         set((s) => {
@@ -266,13 +332,13 @@ export const useStore = create<AppState>()(
         }),
       undo: () =>
         set((s) => {
-          const step = undoEdit(s.history[s.activeId] ?? emptyHistory(), s.plan);
-          return step ? { plan: step.plan, history: { ...s.history, [s.activeId]: step.history } } : s;
+          const step = undoEdit(s.history[s.activeId] ?? emptyHistory(), snapshotOf(s));
+          return step ? { ...withOwn(step.state.plan, step.state.settings), history: { ...s.history, [s.activeId]: step.history } } : s;
         }),
       redo: () =>
         set((s) => {
-          const step = redoEdit(s.history[s.activeId] ?? emptyHistory(), s.plan);
-          return step ? { plan: step.plan, history: { ...s.history, [s.activeId]: step.history } } : s;
+          const step = redoEdit(s.history[s.activeId] ?? emptyHistory(), snapshotOf(s));
+          return step ? { ...withOwn(step.state.plan, step.state.settings), history: { ...s.history, [s.activeId]: step.history } } : s;
         }),
     }),
     {
@@ -281,15 +347,17 @@ export const useStore = create<AppState>()(
       partialize: (s) => ({
         version: s.version,
         lang: s.lang,
-        factories: syncedFactories(s),
-        activeId: s.activeId,
+        // While a group is open only the local factories are saved here; the group has its own cache.
+        factories: s.localStash?.factories ?? syncedFactories(s),
+        activeId: s.localStash?.activeId ?? s.activeId,
+        settings: s.localStash?.settings ?? s.settings,
         powerCalc: s.powerCalc,
       }),
       migrate: (persisted, fromVersion) => migratePersisted(persisted, fromVersion, firstFactoryName),
       merge: (persisted, current) => {
         const saved = persisted
           ? sanitizePersisted(persisted, firstFactoryName)
-          : { factories: current.factories, activeId: current.activeId, version: undefined, lang: undefined };
+          : { factories: current.factories, activeId: current.activeId, settings: current.settings, version: undefined, lang: undefined };
         const merged: AppState = {
           ...current,
           version: saved.version ?? current.version,
@@ -297,14 +365,18 @@ export const useStore = create<AppState>()(
           powerCalc: savedPowerCalc(persisted) ?? current.powerCalc,
           factories: saved.factories,
           activeId: saved.activeId,
+          settings: saved.settings,
           history: {},
         };
         // A shared link opens as a new factory; an untouched single empty factory is replaced by it.
         const shared = readHash();
         if (shared) {
-          const f = createFactory(msgs(merged.lang).sharedFactory, shared.plan);
           const only = merged.factories.length === 1 ? merged.factories[0] : undefined;
-          merged.factories = only && isEmptyPlan(only.plan) ? [f] : [...merged.factories, f];
+          const fresh = only && isEmptyPlan(only.plan);
+          // Someone who never changed a setting takes the link's settings as their own.
+          if (fresh && Object.keys(flattenSettings(merged.settings)).length === 0) merged.settings = pickSettings(shared.plan);
+          const f = createFactory(msgs(merged.lang).sharedFactory, importPlan(shared.plan, merged.settings));
+          merged.factories = fresh ? [f] : [...merged.factories, f];
           merged.factories = merged.factories.map((x) =>
             x === f ? { ...f, name: uniqueName(merged.factories.filter((y) => y !== f), f.name) } : x,
           );
@@ -313,18 +385,31 @@ export const useStore = create<AppState>()(
           if (shared.version) merged.version = shared.version;
           clearHash();
         }
-        merged.plan = merged.factories.find((f) => f.id === merged.activeId)!.plan;
-        return merged;
+        return { ...merged, ...withOwn(merged.factories.find((f) => f.id === merged.activeId)!.plan, merged.settings) };
       },
     },
   ),
 );
 
-// Every plan change of the active factory becomes an undo step, whichever action made it.
+const snapshotOf = (s: Pick<AppState, 'ownPlan' | 'settings'>): Snapshot => ({ plan: s.ownPlan, settings: s.settings });
+
+/** Changes that did not come from this user (group sync) are not undo steps. */
+let recording = true;
+export function withoutUndo(fn: () => void): void {
+  recording = false;
+  try {
+    fn();
+  } finally {
+    recording = true;
+  }
+}
+
+// Every change of the active factory or the shared settings becomes an undo step, whichever action made it.
 // Undo/redo and factory switches change `history` or `activeId` in the same update and are skipped.
 useStore.subscribe((s, prev) => {
-  if (s.plan === prev.plan || s.activeId !== prev.activeId || s.history !== prev.history) return;
-  const h = recordEdit(s.history[s.activeId] ?? emptyHistory(), prev.plan, Date.now());
+  if (!recording || (s.ownPlan === prev.ownPlan && s.settings === prev.settings)) return;
+  if (s.activeId !== prev.activeId || s.history !== prev.history) return;
+  const h = recordEdit(s.history[s.activeId] ?? emptyHistory(), snapshotOf(prev), Date.now());
   useStore.setState({ history: { ...s.history, [s.activeId]: h } });
 });
 

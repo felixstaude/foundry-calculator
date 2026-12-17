@@ -1,3 +1,4 @@
+import { emptySettings } from '../src/core/settings';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { emptyPlan } from '../src/core/plan';
 import {
@@ -90,7 +91,7 @@ describe('export and import', () => {
 });
 
 describe('history helpers', () => {
-  const p = (n: number) => withTarget('x', n);
+  const p = (n: number) => ({ plan: withTarget('x', n), settings: emptySettings() });
 
   it('coalesces edits within the window', () => {
     let h = recordEdit(emptyHistory(), p(1), 1000);
@@ -111,9 +112,9 @@ describe('history helpers', () => {
   it('undoes and redoes', () => {
     const h = recordEdit(emptyHistory(), p(1), 0);
     const u = undoEdit(h, p(2))!;
-    expect(u.plan).toEqual(p(1));
-    const r = redoEdit(u.history, u.plan)!;
-    expect(r.plan).toEqual(p(2));
+    expect(u.state).toEqual(p(1));
+    const r = redoEdit(u.history, u.state)!;
+    expect(r.state).toEqual(p(2));
     expect(undoEdit(emptyHistory(), p(1))).toBeUndefined();
     expect(redoEdit(h, p(1))).toBeUndefined();
   });
@@ -128,7 +129,7 @@ describe('store', () => {
     now += 10_000;
     vi.setSystemTime(now);
     const f = createFactory('Factory 1');
-    useStore.setState({ factories: [f], activeId: f.id, plan: f.plan, history: {}, lang: 'en' });
+    useStore.setState({ factories: [f], activeId: f.id, plan: f.plan, ownPlan: f.plan, settings: emptySettings(), settingsScope: 'all', history: {}, lang: 'en' });
   });
   const later = () => {
     now += COALESCE_MS * 2;

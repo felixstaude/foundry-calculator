@@ -5,6 +5,8 @@ import { shareUrl } from '../../state/share';
 import { useStore } from '../../state/store';
 import { IconButton } from '../components/IconButton';
 import { useUndoShortcuts } from '../useUndoShortcuts';
+import { GROUPS_ENABLED } from '../../sync/group';
+import { GroupMenu } from './GroupMenu';
 
 interface Props {
   index?: IndexFile;
@@ -79,6 +81,7 @@ export function Header({ index, loadedVersion, pending }: Props) {
             </button>
           ))}
         </div>
+        {GROUPS_ENABLED && <GroupMenu />}
         <ShareButton version={version ?? loadedVersion} />
         <button
           type="button"

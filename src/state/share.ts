@@ -22,6 +22,7 @@ export const planSchema = z.object({
   mode: z.enum(['exact', 'maximize']).optional(),
   roundMachines: z.boolean().optional(),
   coreMining: z.boolean().optional(),
+  overrides: z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional(),
 });
 
 export const sharedStateSchema = z.object({

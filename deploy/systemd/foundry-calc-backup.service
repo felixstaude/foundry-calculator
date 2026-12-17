@@ -1,0 +1,12 @@
+[Unit]
+Description=Foundry Calculator: back up the group database
+
+[Service]
+Type=oneshot
+User=@USER@
+Group=@USER@
+WorkingDirectory=@HOME_DIR@
+Environment=DATA_DIR=@HOME_DIR@/data
+Environment=BACKUP_DIR=@HOME_DIR@/backups
+Environment=NODE_NO_WARNINGS=1
+ExecStart=/usr/bin/node @APP_DIR@/deploy/backup.mjs

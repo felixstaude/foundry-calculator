@@ -1,0 +1,25 @@
+[Unit]
+Description=Foundry Calculator (groups sync server)
+After=network.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@APP_DIR@
+Environment=NODE_ENV=production
+Environment=PORT=@PORT@
+Environment=HOST=127.0.0.1
+Environment=STATIC_DIR=@APP_DIR@/dist-live
+Environment=DATA_DIR=@HOME_DIR@/data
+Environment=NODE_NO_WARNINGS=1
+ExecStart=/usr/bin/node @APP_DIR@/server/server.mjs
+Restart=always
+RestartSec=2
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+ReadWritePaths=@HOME_DIR@
+
+[Install]
+WantedBy=multi-user.target

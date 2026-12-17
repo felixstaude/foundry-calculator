@@ -69,8 +69,10 @@ Needs the .NET SDK (6 or newer) and an installed FOUNDRY (the build references t
 ```
 
 The game folder defaults to `~/.local/share/Steam/steamapps/common/FOUNDRY`; set `FOUNDRY_DIR` for another one.
-Without the game, `dotnet build src/ResearchSync.csproj -p:CheckBuild=true` compiles against Unity reference assemblies
-and stand-ins for the game types (`stubs/`), and `dotnet run --project tests` tests the game-independent parts; CI runs
-both (`.github/workflows/mod.yml`). That check build is not a mod for the game.
+Without the game, `NO_GAME=1 ./build.sh --zip` builds the mod against Unity reference assemblies from NuGet and
+stand-ins for the game's mod setting types (`stubs/`). At compile time the mod names nothing else of the game (patch
+target, cursor and input calls, research API are all looked up by name), and the references match the game's own
+(`Main` 0.0.0.0, `0Harmony` 2.2.2, Unity modules 0.0.0.0), so that DLL binds to the real game. CI builds it and runs
+the tests of the game-independent parts (`.github/workflows/mod.yml`).
 
 Upload to the Steam Workshop works like for the Inventory Expansion mod (FOUNDRY Mod Kit, Workshop Uploader).

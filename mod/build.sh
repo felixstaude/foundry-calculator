@@ -6,6 +6,7 @@
 #   ./build.sh --zip       build and pack dist/ResearchSync.zip for sharing
 #
 # Game folder: FOUNDRY_DIR, default ~/.local/share/Steam/steamapps/common/FOUNDRY
+# NO_GAME=1 ./build.sh --zip   builds without an installed game (see README)
 set -euo pipefail
 
 MOD_ID="felixstaude.ResearchSync"
@@ -14,7 +15,13 @@ FOUNDRY_DIR="${FOUNDRY_DIR:-$HOME/.local/share/Steam/steamapps/common/FOUNDRY}"
 OUT="$ROOT/dist/$MOD_ID"
 
 dotnet run --project "$ROOT/tests"
-dotnet build "$ROOT/src/ResearchSync.csproj" -c Release -nologo -v quiet -p:FoundryDir="$FOUNDRY_DIR"
+if [ "${NO_GAME:-}" = "1" ]; then
+    # Without the game: Unity reference assemblies from NuGet + stand-ins for the mod setting types (stubs/).
+    # The mod names nothing else of the game at compile time, so this DLL binds to the real game by name.
+    dotnet build "$ROOT/src/ResearchSync.csproj" -c Release -nologo -v quiet -p:CheckBuild=true
+else
+    dotnet build "$ROOT/src/ResearchSync.csproj" -c Release -nologo -v quiet -p:FoundryDir="$FOUNDRY_DIR"
+fi
 
 rm -rf "$OUT"
 mkdir -p "$OUT"

@@ -1,0 +1,12 @@
+{
+  "identifier": "felixstaude.WaypointFolders",
+  "displayName": "Waypoint Folders",
+  "description": "Sort your waypoints into folders: create, rename, nest, order and delete folders next to the map, and show or hide a whole folder at once. Opens with the map, Numpad 2 shows/hides the panel.",
+  "modType": "Client",
+  "thumbnail": "",
+  "assetBundles": [],
+  "assemblies": [
+    "felixstaude.WaypointFolders.dll"
+  ],
+  "dependsOn": []
+}

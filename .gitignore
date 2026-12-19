@@ -10,3 +10,6 @@ dist-live/
 mod/**/bin/
 mod/**/obj/
 mod/dist/
+waypoint-folders/**/bin/
+waypoint-folders/**/obj/
+waypoint-folders/dist/

@@ -1,0 +1,13 @@
+Better Flashlight - Installation
+
+1. FOUNDRY schließen.
+2. Den Ordner "felixstaude.BetterFlashlight" aus diesem ZIP in den Mods-Ordner von FOUNDRY kopieren:
+   Steam -> Rechtsklick auf FOUNDRY -> Verwalten -> Lokale Dateien durchsuchen -> Ordner "Mods"
+   (z. B. C:\Program Files (x86)\Steam\steamapps\common\FOUNDRY\Mods\felixstaude.BetterFlashlight)
+   Gibt es den Ordner "Mods" noch nicht, einfach anlegen. Eine ältere Version vorher löschen.
+3. FOUNDRY starten, im Hauptmenü unter "Mods" prüfen, dass "Better Flashlight" aktiviert ist.
+4. Auf den Server verbinden. Die neue Forschung "Better Flashlight" braucht je 50 Science Pack I, II und III
+   und setzt "Energy Cell" voraus (wie "Portable Light").
+5. Nach der Forschung leuchtet die Taschenlampe (wie gewohnt per Taste oder Lampen-Symbol eingeschaltet) weiter, breiter und heller.
+
+Achtung: Server und alle Spieler brauchen die Mod.

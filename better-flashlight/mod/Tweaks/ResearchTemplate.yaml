@@ -1,0 +1,17 @@
+ResearchTemplate:
+  bflash_better_flashlight:
+    __template: _base_light_portable_i
+    name: Better Flashlight
+    description: Your flashlight shines much further, wider and brighter.
+    icon_identifier: portable_light
+    secondsPerScienceItem: 45
+    input_data:
+      - identifier: _base_science_pack_i
+        amount: 50
+      - identifier: _base_science_pack_ii
+        amount: 50
+      - identifier: _base_science_pack_iii
+        amount: 50
+    list_researchDependencies_str:
+      - _base_energy_cell
+    list_craftingUnlocks_str: []

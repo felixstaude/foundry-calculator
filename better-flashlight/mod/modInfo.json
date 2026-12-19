@@ -1,0 +1,12 @@
+{
+  "identifier": "felixstaude.BetterFlashlight",
+  "displayName": "Better Flashlight",
+  "description": "Adds the research Better Flashlight (science pack III): your flashlight shines much further, wider and brighter.",
+  "modType": "Both",
+  "thumbnail": "",
+  "assetBundles": [],
+  "assemblies": [
+    "felixstaude.BetterFlashlight.dll"
+  ],
+  "dependsOn": []
+}

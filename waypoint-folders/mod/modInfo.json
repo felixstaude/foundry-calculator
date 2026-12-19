@@ -1,0 +1,12 @@
+{
+  "identifier": "felixstaude.WaypointFolders",
+  "displayName": "Waypoint Folders",
+  "description": "Folders for your waypoints, right in the map's waypoint list: create, rename, nest and delete folders, drag waypoints into them, collapse them, and show or hide a whole folder with one click.",
+  "modType": "Client",
+  "thumbnail": "",
+  "assetBundles": [],
+  "assemblies": [
+    "felixstaude.WaypointFolders.dll"
+  ],
+  "dependsOn": []
+}

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stand-ins for the few TextMeshPro types the mod uses, only for the check build without the game. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>Unity.TextMeshPro</AssemblyName>
+    <AssemblyVersion>0.0.0.0</AssemblyVersion>
+    <LangVersion>9.0</LangVersion>
+    <NoWarn>$(NoWarn);NU1701</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" PrivateAssets="all" />
+    <ProjectReference Include="../UnityUI/UnityEngine.UI.csproj" />
+  </ItemGroup>
+</Project>

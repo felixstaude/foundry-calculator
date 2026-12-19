@@ -1,0 +1,23 @@
+Waypoint Folders - Installation
+
+1. FOUNDRY schließen.
+2. Den Ordner "felixstaude.WaypointFolders" aus diesem ZIP in den Mods-Ordner von FOUNDRY kopieren:
+   Steam -> Rechtsklick auf FOUNDRY -> Verwalten -> Lokale Dateien durchsuchen -> Ordner "Mods"
+   (gibt es den Ordner "Mods" noch nicht, einfach anlegen).
+3. FOUNDRY starten, im Hauptmenü unter "Mods" prüfen, dass "Waypoint Folders" aktiviert ist.
+
+Benutzung (in der Karte, Wegpunkt-Liste öffnen):
+- "Neuer Ordner" über der Liste legt einen Ordner an, Name eintippen, Enter.
+- Wegpunkt mit der Maus auf einen Ordner ziehen = hineinlegen. Auf einen Wegpunkt in einem Ordner
+  ziehen geht auch. Auf eine freie Stelle / einen Wegpunkt ohne Ordner ziehen = aus dem Ordner nehmen.
+- Ordner auf einen anderen Ordner ziehen = Unterordner.
+- Klick auf den Ordner klappt ihn auf und zu.
+- Auge am Ordner blendet alle Wegpunkte darin ein oder aus. Stift = umbenennen,
+  Mülleimer = Ordner löschen (die Wegpunkte bleiben, sie rutschen eine Ebene hoch).
+
+Die Ordner sind pro Welt und nur auf deinem PC gespeichert (<Spieldaten>/WaypointFolders/).
+Mitspieler und der Server brauchen die Mod nicht.
+
+English: copy "felixstaude.WaypointFolders" into FOUNDRY's "Mods" folder. In the map's waypoint list,
+"New Folder" makes a folder; drag waypoints onto a folder, click a folder to collapse it, the eye shows/hides
+the whole folder.

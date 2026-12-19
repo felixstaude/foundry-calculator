@@ -77,6 +77,17 @@ internal static class Program
         Check(WorldFile.Name("My World/../x") != WorldFile.Name("My World_.._x") && !WorldFile.Name("My World/../x").Contains("/"), "world file names");
         Check(WorldFile.Name(null) == "folders-unknown-world.txt", "unknown world");
 
+        var n = new FolderTree();
+        n.Add("Mine 10", null);
+        n.Add("mine 2", null);
+        n.Add("Basis", null);
+        string sub = n.Add("b", n.Folders[0].Id);
+        n.Add("A", n.Folders[0].Id);
+        Check(string.Join(",", n.Flatten(true).Select(x => x.folder.Name)) == "Basis,mine 2,Mine 10,A,b", "sorted by name: " + string.Join(",", n.Flatten(true).Select(x => x.folder.Name)));
+        n.Put("1", sub);
+        n.Put("2", sub);
+        Check(n.Prune(k => k == "1") && n.FolderOf("2") == null && n.FolderOf("1") == sub && !n.Prune(k => true), "prune missing waypoints");
+
         Console.WriteLine(failed == 0 ? "all tests passed" : failed + " failed");
         return failed == 0 ? 0 : 1;
     }

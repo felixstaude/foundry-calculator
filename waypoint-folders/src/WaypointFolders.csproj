@@ -4,7 +4,8 @@
     Builds felixstaude.WaypointFolders.dll.
     Normal build: against the DLLs of an installed FOUNDRY (-p:FoundryDir=..., FOUNDRY_DIR, default: Steam library on Linux).
     Check build without the game (CI): -p:CheckBuild=true compiles against Unity reference assemblies from NuGet and
-    small stand-ins for the few game types the mod names (stubs/). That DLL is for checking only, never for the game.
+    stand-ins with the names and signatures of the game, UnityEngine.UI and TextMeshPro types the mod uses (stubs/).
+    That DLL is for checking only, never for the game: the game DLL is built against the installed game.
   -->
   <PropertyGroup>
     <TargetFramework>netstandard2.1</TargetFramework>
@@ -28,14 +29,19 @@
     <Reference Include="0Harmony"><HintPath>$(Managed)/0Harmony.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine"><HintPath>$(Managed)/UnityEngine.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(Managed)/UnityEngine.CoreModule.dll</HintPath><Private>false</Private></Reference>
-    <Reference Include="UnityEngine.IMGUIModule"><HintPath>$(Managed)/UnityEngine.IMGUIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UIModule"><HintPath>$(Managed)/UnityEngine.UIModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.TextRenderingModule"><HintPath>$(Managed)/UnityEngine.TextRenderingModule.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="UnityEngine.UI"><HintPath>$(Managed)/UnityEngine.UI.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Unity.TextMeshPro"><HintPath>$(Managed)/Unity.TextMeshPro.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="UnityEngine.InputLegacyModule"><HintPath>$(Managed)/UnityEngine.InputLegacyModule.dll</HintPath><Private>false</Private></Reference>
   </ItemGroup>
 
   <ItemGroup Condition="'$(CheckBuild)' == 'true'">
     <PackageReference Include="UnityEngine.Modules" Version="2021.3.33" PrivateAssets="all" />
     <PackageReference Include="Lib.Harmony" Version="2.2.2" PrivateAssets="all" />
-    <ProjectReference Include="../stubs/Main.csproj" Private="false" />
+    <ProjectReference Include="../stubs/Main/Main.csproj" Private="false" />
+    <ProjectReference Include="../stubs/UnityUI/UnityEngine.UI.csproj" Private="false" />
+    <ProjectReference Include="../stubs/TMP/Unity.TextMeshPro.csproj" Private="false" />
   </ItemGroup>
 
   <Target Name="CheckFoundryDir" BeforeTargets="ResolveAssemblyReferences" Condition="'$(CheckBuild)' != 'true'">

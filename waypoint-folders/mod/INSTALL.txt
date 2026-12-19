@@ -5,19 +5,19 @@ Waypoint Folders - Installation
    Steam -> Rechtsklick auf FOUNDRY -> Verwalten -> Lokale Dateien durchsuchen -> Ordner "Mods"
    (gibt es den Ordner "Mods" noch nicht, einfach anlegen).
 3. FOUNDRY starten, im Hauptmenü unter "Mods" prüfen, dass "Waypoint Folders" aktiviert ist.
-4. Im Spiel die Karte öffnen: rechts erscheint das Fenster "Wegpunkt-Ordner".
 
-- "Neuer Ordner" legt einen Ordner an (Name eintippen, Enter).
-- Wegpunkte anklicken (werden gelb markiert), dann "Verschieben nach ..." und Ordner wählen.
-- Haken vor einem Ordner blendet alle Wegpunkte darin ein oder aus, "~" heißt: nur ein Teil ist sichtbar.
-- "+"/"-" oder ein Klick auf den Ordnernamen klappt den Ordner auf und zu.
-- "..." am Ordner: Umbenennen, Unterordner, ^/v sortieren, in anderen Ordner verschieben, Löschen
-  (beim Löschen rutscht der Inhalt eine Ebene hoch, es geht kein Wegpunkt verloren).
-- Numpad 2 blendet das Fenster aus/ein (geht auch ohne Karte). Taste und Seite (links/rechts)
-  lassen sich im Hauptmenü unter Mods -> Waypoint Folders ändern.
+Benutzung (in der Karte, Wegpunkt-Liste öffnen):
+- "Neuer Ordner" über der Liste legt einen Ordner an, Name eintippen, Enter.
+- Wegpunkt mit der Maus auf einen Ordner ziehen = hineinlegen. Auf einen Wegpunkt in einem Ordner
+  ziehen geht auch. Auf eine freie Stelle / einen Wegpunkt ohne Ordner ziehen = aus dem Ordner nehmen.
+- Ordner auf einen anderen Ordner ziehen = Unterordner.
+- Klick auf den Ordner klappt ihn auf und zu.
+- Auge am Ordner blendet alle Wegpunkte darin ein oder aus. Stift = umbenennen,
+  Mülleimer = Ordner löschen (die Wegpunkte bleiben, sie rutschen eine Ebene hoch).
 
 Die Ordner sind pro Welt und nur auf deinem PC gespeichert (<Spieldaten>/WaypointFolders/).
-Klappt etwas nicht: "Diagnose" klicken und die Datei diagnose.txt schicken.
+Mitspieler und der Server brauchen die Mod nicht.
 
-Installation (English): copy the folder "felixstaude.WaypointFolders" into FOUNDRY's "Mods" folder, start the
-game and open the map: the "Waypoint Folders" panel appears next to it. Numpad 2 shows/hides it.
+English: copy "felixstaude.WaypointFolders" into FOUNDRY's "Mods" folder. In the map's waypoint list,
+"New Folder" makes a folder; drag waypoints onto a folder, click a folder to collapse it, the eye shows/hides
+the whole folder.

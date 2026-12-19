@@ -16,8 +16,8 @@ OUT="$ROOT/dist/$MOD_ID"
 
 dotnet run --project "$ROOT/tests"
 if [ "${NO_GAME:-}" = "1" ]; then
-    # Without the game: Unity reference assemblies from NuGet + stand-ins for the mod setting types (stubs/).
-    # The mod names nothing else of the game at compile time, so this DLL binds to the real game by name.
+    # Without the game: Unity reference assemblies from NuGet + stand-ins for the game/UI types the mod uses (stubs/).
+    # Only a compile check: build the DLL for the game against the installed game.
     dotnet build "$ROOT/src/WaypointFolders.csproj" -c Release -nologo -v quiet -p:CheckBuild=true
 else
     dotnet build "$ROOT/src/WaypointFolders.csproj" -c Release -nologo -v quiet -p:FoundryDir="$FOUNDRY_DIR"

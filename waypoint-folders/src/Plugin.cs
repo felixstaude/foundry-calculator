@@ -4,7 +4,11 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using HarmonyLib;
+using TMPro;
 using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace WaypointFolders
 {
@@ -14,11 +18,6 @@ namespace WaypointFolders
 
         public static void Log(string message) => Debug.Log($"[{Name}] {message}");
         public static void Warn(string message) => Debug.LogWarning($"[{Name}] {message}");
-
-        /// <summary>True while the folder name field has the keyboard (the game then treats keys as typing).</summary>
-        public static bool TextFocused;
-        /// <summary>True while the mouse is over the folder panel (clicks there do not reach the map below).</summary>
-        public static bool MouseOver;
     }
 
     /// <summary>Starts the mod when a world has been loaded.</summary>
@@ -41,7 +40,7 @@ namespace WaypointFolders
         {
             try
             {
-                FolderBehaviour.Ensure().OnWorldLoaded();
+                FolderList.Ensure().OnWorldLoaded();
             }
             catch (Exception e)
             {
@@ -50,157 +49,26 @@ namespace WaypointFolders
         }
     }
 
-    /// <summary>While a folder name is typed, the game's "is an input field focused" answers yes, so keys do not
-    /// trigger game actions (hotbar, map keys).</summary>
+    /// <summary>The game added, changed or removed a waypoint entry: sort the list again right away.</summary>
     [HarmonyPatch]
-    internal static class InputFocusPatch
+    internal static class EntryChangedPatch
     {
-        private static MethodBase TargetMethod() => AccessTools.Method("GlobalStateManager:IsInputFieldFocused");
-
-        private static bool Prepare()
+        private static IEnumerable<MethodBase> TargetMethods()
         {
-            var m = TargetMethod() as MethodInfo;
-            bool ok = m != null && m.ReturnType == typeof(bool);
-            Plugin.Log("typing guard: " + (ok ? "GlobalStateManager.IsInputFieldFocused" : "not found (keys typed into folder names may reach the game)"));
-            return ok;
-        }
-
-        private static void Postfix(ref bool __result)
-        {
-            if (Plugin.TextFocused)
+            foreach (string name in new[] { "WaypointFrame:generateNewWaypointEntry", "WaypointFrame:removeWaypointEntry", "WaypointFrameManager:refreshWaypointAfterUpdate" })
             {
-                __result = true;
-            }
-        }
-    }
-
-    /// <summary>While the mouse is over the folder panel, the game's UI input module skips its frame, so a click on
-    /// the panel does not also click the map or its waypoint list below.</summary>
-    [HarmonyPatch]
-    internal static class PointerBlockPatch
-    {
-        private static MethodBase TargetMethod()
-        {
-            Type custom = AccessTools.TypeByName("CustomStandaloneInputModule");
-            return (custom != null ? AccessTools.DeclaredMethod(custom, "Process") : null)
-                ?? AccessTools.Method("UnityEngine.EventSystems.StandaloneInputModule:Process");
-        }
-
-        private static bool Prepare()
-        {
-            MethodBase m = TargetMethod();
-            Plugin.Log("click guard: " + (m != null ? m.DeclaringType?.Name + ".Process" : "not found"));
-            return m != null;
-        }
-
-        private static bool Prefix() => !Plugin.MouseOver;
-    }
-
-    /// <summary>The few UI members of the game the mod calls, looked up by name; a missing one only disables a detail.</summary>
-    internal static class Game
-    {
-        private static readonly MethodInfo AddCursor = AccessTools.Method("GlobalStateManager:addCursorRequirement");
-        private static readonly MethodInfo RemoveCursor = AccessTools.Method("GlobalStateManager:removeCursorRequirement");
-        private static readonly MethodInfo InputFocused = AccessTools.Method("GlobalStateManager:IsInputFieldFocused");
-
-        public static void Cursor(bool take)
-        {
-            MethodInfo m = take ? AddCursor : RemoveCursor;
-            if (m != null && m.IsStatic && m.GetParameters().Length == 0)
-            {
-                m.Invoke(null, null);
-            }
-        }
-
-        /// <summary>A game text field (chat, sign, waypoint name) has the keyboard; our own field does not count here.</summary>
-        public static bool InputFieldFocused()
-        {
-            if (Plugin.TextFocused)
-            {
-                return true;
-            }
-            try
-            {
-                return InputFocused != null && InputFocused.IsStatic && InputFocused.GetParameters().Length == 0 && InputFocused.Invoke(null, null) is bool b && b;
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-
-        public static T Setting<T>(object setting, T fallback)
-        {
-            if (setting == null)
-            {
-                return fallback;
-            }
-            try
-            {
-                Type t = setting.GetType();
-                object v = AccessTools.Field(t, "value")?.GetValue(setting) ?? AccessTools.Property(t, "value")?.GetValue(setting);
-                return v is T typed ? typed : fallback;
-            }
-            catch (Exception)
-            {
-                return fallback;
-            }
-        }
-    }
-
-    /// <summary>Whether the game's map (MapFrame) is open.</summary>
-    internal static class MapState
-    {
-        private static readonly Type MapType = AccessTools.TypeByName("MapFrame");
-        private static readonly Type CanvasGroupType = AccessTools.TypeByName("UnityEngine.CanvasGroup");
-        private static Behaviour frame;
-        private static MemberInfo openMember;
-        private static bool openSearched;
-        private static float nextFind;
-
-        public static bool IsOpen()
-        {
-            if (MapType == null)
-            {
-                return false;
-            }
-            if (frame == null && Time.realtimeSinceStartup >= nextFind)
-            {
-                nextFind = Time.realtimeSinceStartup + 2f;
-                frame = Resources.FindObjectsOfTypeAll(MapType).OfType<Behaviour>().FirstOrDefault(b => b != null && b.gameObject.scene.IsValid());
-                if (frame != null && !openSearched)
+                MethodBase m = AccessTools.Method(name);
+                if (m != null)
                 {
-                    openSearched = true;
-                    string[] names = { "isopen", "open", "opened", "isframeopen", "isvisible", "visible", "isshown", "shown" };
-                    List<MemberInfo> bools = Reflect.Members(frame.GetType()).Where(m => Reflect.TypeOf(m) == typeof(bool)).ToList();
-                    openMember = names.Select(n => bools.FirstOrDefault(m => m.Name.ToLowerInvariant().TrimStart('_').Replace("m_", "") == n)).FirstOrDefault(m => m != null);
-                    Plugin.Log($"map frame found; open flag: {openMember?.DeclaringType?.Name}.{openMember?.Name ?? "- (uses active state)"}");
+                    yield return m;
                 }
             }
-            if (frame == null || !frame.isActiveAndEnabled)
-            {
-                return false;
-            }
-            if (openMember != null && Reflect.Value(openMember, frame) is bool open && !open)
-            {
-                return false;
-            }
-            if (CanvasGroupType != null)
-            {
-                Component group = frame.GetComponent(CanvasGroupType);
-                if (group != null && CanvasGroupType.GetProperty("alpha")?.GetValue(group) is float alpha && alpha < 0.01f)
-                {
-                    return false;
-                }
-            }
-            return true;
         }
 
-        public static string Describe() => MapType == null ? "MapFrame type not found"
-            : frame == null ? "map frame not found yet" : $"{IsOpen()} (active={frame.isActiveAndEnabled}, flag={openMember?.Name ?? "-"})";
+        private static void Postfix() => FolderList.MarkDirty();
     }
 
-    /// <summary>Folders of every world and the chosen show/hide method, in &lt;user data&gt;/WaypointFolders/.</summary>
+    /// <summary>Folders of every world, in &lt;user data&gt;/WaypointFolders/.</summary>
     internal static class Store
     {
         private static string Dir => Path.Combine(Application.persistentDataPath, Plugin.Name);
@@ -237,860 +105,808 @@ namespace WaypointFolders
                 Plugin.Warn("could not save folders: " + e.Message);
             }
         }
-
-        public static int LoadSetter(string version)
-        {
-            try
-            {
-                string file = Path.Combine(Dir, "show-hide-method.txt");
-                if (!File.Exists(file))
-                {
-                    return 0;
-                }
-                string[] p = File.ReadAllText(file).Trim().Split('\t');
-                return p.Length == 2 && p[0] == version && int.TryParse(p[1], out int i) ? i : 0;
-            }
-            catch (Exception)
-            {
-                return 0;
-            }
-        }
-
-        public static void SaveSetter(string version, int index)
-        {
-            try
-            {
-                Directory.CreateDirectory(Dir);
-                File.WriteAllText(Path.Combine(Dir, "show-hide-method.txt"), version + "\t" + index);
-            }
-            catch (Exception e)
-            {
-                Plugin.Warn("could not save show-hide-method.txt: " + e.Message);
-            }
-        }
     }
 
     /// <summary>
-    /// The folder panel. Shown next to the map (or with the hotkey), it lists the game's waypoints in the player's
-    /// folders. Folders can be made, renamed, nested, ordered, collapsed, deleted and shown/hidden as a whole.
+    /// Folders inside the game's own waypoint list of the map window. A folder is a row made from the game's waypoint
+    /// row (same look): name, waypoint count, delete / rename / show-hide buttons. The game's waypoint rows stay the
+    /// game's own; the mod only orders them under their folder, indents them and hides the rows of a collapsed
+    /// folder. Waypoints and folders are moved by dragging them onto a folder (or onto free space: out of the folder).
     /// </summary>
-    internal sealed class FolderBehaviour : MonoBehaviour
+    internal sealed class FolderList : MonoBehaviour
     {
-        private const float RefreshSeconds = 1f;
-        /// <summary>Time the game gets to apply a show/hide before the mod calls the method failed.</summary>
-        private const float VerifySeconds = 4f;
-        private const string RenameControl = "wf-rename";
+        private const float IndentPx = 22f;
+        private const float DragThresholdPx = 10f;
+        private static readonly Color FolderColor = new Color(0.96f, 0.58f, 0.12f);
 
-        private static FolderBehaviour instance;
+        private static FolderList instance;
 
-        private WaypointApi api;
         private FolderTree tree = new FolderTree();
         private string world;
         private bool inWorld;
-        private List<GameWaypoint> waypoints = new List<GameWaypoint>();
-        private float nextRefresh;
+        private bool dirty = true;
+        private float nextArrange;
 
-        private bool mapOpen;
-        private bool hiddenInMap;
-        private bool manualOpen;
-        private bool cursorTaken;
-        private bool shown;
+        // the game's list
+        private WaypointFrame frame;
+        private Transform container;
+        private ScrollRect scroll;
+        private Canvas canvas;
+        private GameObject newFolderRow;
+        private readonly Dictionary<string, FolderRow> rows = new Dictionary<string, FolderRow>(StringComparer.Ordinal);
+        private readonly Dictionary<int, int> basePadding = new Dictionary<int, int>();
+        private readonly Dictionary<int, float> barX = new Dictionary<int, float>();
 
-        private readonly Dictionary<string, (bool desired, float since)> pending = new Dictionary<string, (bool, float)>(StringComparer.Ordinal);
-        private int settersTried;
+        // renaming
+        private FolderRow renaming;
+        private GameObject renameField;
 
-        // UI state
-        private Rect window;
-        private bool placed;
-        private float scale = 1f;
-        private Vector2 scroll;
-        private string status = "";
-        private string actionsFor;
-        private string renaming;
-        private string renameText = "";
-        private bool focusRename;
-        private string confirmDelete;
-        private readonly HashSet<string> selected = new HashSet<string>(StringComparer.Ordinal);
-        private enum Pick { None, Waypoints, Folder }
-        private Pick picking;
-        private string pickFolder;
-        private bool looseCollapsed;
-        private GUIStyle folderStyle, waypointStyle, selectedStyle, smallStyle;
+        // mouse: press, then drag when it moves far enough
+        private RectTransform pressed;
+        private Vector2 pressPos;
+        private bool dragging;
+        private GameObject ghost;
+        private CanvasGroup pressedGroup;
+        private bool pressedGroupAdded;
+        private float pressedAlpha;
+        private FolderRow dropHighlight;
 
-        public static FolderBehaviour Ensure()
+        private sealed class FolderRow
+        {
+            public string FolderId;
+            public GameObject Go;
+            public RectTransform Rect;
+            public UIText Name;
+            public UIText Info;
+            public Image ColorBar;
+            public Image Eye;
+            public Image Arrow;
+        }
+
+        public static FolderList Ensure()
         {
             if (instance == null)
             {
                 var go = new GameObject(Plugin.Name);
                 DontDestroyOnLoad(go);
-                instance = go.AddComponent<FolderBehaviour>();
+                instance = go.AddComponent<FolderList>();
             }
             return instance;
         }
 
+        public static void MarkDirty()
+        {
+            if (instance != null)
+            {
+                instance.dirty = true;
+            }
+        }
+
         public void OnWorldLoaded()
         {
-            api = WaypointApi.Create(Store.LoadSetter(GameVersion.Get()));
-            Plugin.Log(api?.Description ?? "waypoint api not available");
+            Detach();
             world = World.Current();
             tree = Store.Load(world);
-            Plugin.Log($"world: {world ?? "?"}, {tree.Folders.Count} folders");
             inWorld = true;
-            waypoints = new List<GameWaypoint>();
-            pending.Clear();
-            selected.Clear();
-            settersTried = 0;
-            nextRefresh = 0;
-            status = "";
-        }
-
-        private void Update()
-        {
-            try
-            {
-                if (!inWorld)
-                {
-                    return;
-                }
-                bool nowMap = MapState.IsOpen();
-                if (nowMap != mapOpen)
-                {
-                    mapOpen = nowMap;
-                    hiddenInMap = false;
-                    if (mapOpen && manualOpen)
-                    {
-                        SetManual(false); // the map gives the cursor now
-                    }
-                }
-                if (Input.GetKeyDown(Game.Setting(Config.Input.toggleKey, KeyCode.Keypad2)) && !Game.InputFieldFocused())
-                {
-                    if (mapOpen && Game.Setting(Config.Panel.openWithMap, true))
-                    {
-                        hiddenInMap = !hiddenInMap;
-                    }
-                    else
-                    {
-                        SetManual(!manualOpen);
-                    }
-                }
-                bool nowShown = manualOpen || (mapOpen && Game.Setting(Config.Panel.openWithMap, true) && !hiddenInMap);
-                if (nowShown != shown)
-                {
-                    shown = nowShown;
-                    placed = false;
-                    nextRefresh = 0;
-                    if (!shown)
-                    {
-                        EndTyping();
-                        actionsFor = null;
-                        confirmDelete = null;
-                        picking = Pick.None;
-                    }
-                }
-                Vector2 mouse = Input.mousePosition;
-                Plugin.MouseOver = shown && window.Contains(new Vector2(mouse.x, Screen.height - mouse.y) / scale);
-                if (!shown)
-                {
-                    Plugin.TextFocused = false;
-                }
-                if ((shown || pending.Count > 0) && Time.realtimeSinceStartup >= nextRefresh)
-                {
-                    nextRefresh = Time.realtimeSinceStartup + RefreshSeconds;
-                    Refresh();
-                }
-            }
-            catch (Exception e)
-            {
-                Plugin.Warn($"update failed: {e}");
-                nextRefresh = Time.realtimeSinceStartup + 10f;
-            }
-        }
-
-        private void SetManual(bool open)
-        {
-            manualOpen = open;
-            try
-            {
-                if (open && !cursorTaken)
-                {
-                    Game.Cursor(true);
-                    cursorTaken = true;
-                }
-                else if (!open && cursorTaken)
-                {
-                    Game.Cursor(false);
-                    cursorTaken = false;
-                }
-            }
-            catch (Exception e)
-            {
-                Plugin.Warn($"cursor: {e.Message}");
-            }
-        }
-
-        private void Refresh()
-        {
-            if (api == null || !api.Ready)
-            {
-                return;
-            }
-            waypoints = api.Read();
-            selected.RemoveWhere(k => waypoints.All(w => w.Key != k));
-            Verify();
-        }
-
-        /// <summary>Checks that the game applied what was sent; switches to the next method when it did not.</summary>
-        private void Verify()
-        {
-            if (pending.Count == 0)
-            {
-                return;
-            }
-            if (!api.CanRead)
-            {
-                pending.Clear();
-                return;
-            }
-            float now = Time.realtimeSinceStartup;
-            var failed = new List<(GameWaypoint w, bool desired)>();
-            foreach (KeyValuePair<string, (bool desired, float since)> p in pending.ToList())
-            {
-                GameWaypoint w = waypoints.FirstOrDefault(x => x.Key == p.Key);
-                if (w == null || w.Visible == p.Value.desired)
-                {
-                    pending.Remove(p.Key);
-                }
-                else if (now - p.Value.since > VerifySeconds)
-                {
-                    pending.Remove(p.Key);
-                    failed.Add((w, p.Value.desired));
-                }
-            }
-            if (failed.Count == 0)
-            {
-                if (pending.Count == 0 && settersTried > 0)
-                {
-                    Store.SaveSetter(GameVersion.Get(), api.SetterIndex);
-                    settersTried = 0;
-                }
-                return;
-            }
-            Plugin.Warn($"{failed.Count} waypoint(s) did not change via {api.Current?.Describe()}");
-            if (settersTried + 1 < api.SetterCount)
-            {
-                settersTried++;
-                api.NextSetter();
-                status = string.Format(Text.TryingOther, api.SetterIndex + 1, api.SetterCount);
-                foreach ((GameWaypoint w, bool desired) in failed)
-                {
-                    Send(w, desired);
-                }
-            }
-            else
-            {
-                settersTried = 0;
-                status = Text.CannotShowHide;
-            }
-        }
-
-        private void Send(GameWaypoint w, bool visible)
-        {
-            if (w.Visible == visible)
-            {
-                return;
-            }
-            string error = api.SetVisible(w, visible);
-            if (error != null)
-            {
-                status = string.Format(Text.ShowHideFailed, error);
-                return;
-            }
-            pending[w.Key] = (visible, Time.realtimeSinceStartup);
-            if (!api.CanRead)
-            {
-                w.Visible = visible;
-            }
-        }
-
-        private void SetVisible(IEnumerable<GameWaypoint> list, bool visible)
-        {
-            if (api == null)
-            {
-                return;
-            }
-            foreach (GameWaypoint w in list.ToList())
-            {
-                Send(w, visible);
-            }
-            nextRefresh = Time.realtimeSinceStartup + 0.3f;
+            dirty = true;
+            Plugin.Log($"world: {Describe()} ({world ?? "?"}), {tree.Folders.Count} folders");
         }
 
         private void Save() => Store.Save(world, tree);
 
-        private void EndTyping()
+        private static string Describe()
         {
-            renaming = null;
-            Plugin.TextFocused = false;
-            GUIUtility.keyboardControl = 0;
+            try
+            {
+                return GameRoot.getWorldName();
+            }
+            catch (Exception)
+            {
+                return "?";
+            }
         }
 
-        private IEnumerable<GameWaypoint> In(string folderId) =>
-            waypoints.Where(w => tree.FolderOf(w.Key) == folderId).OrderBy(w => w.Name, StringComparer.CurrentCultureIgnoreCase);
+        // ---------- per frame ----------
 
-        private List<GameWaypoint> InSubtree(string folderId)
+        private void Update()
         {
-            HashSet<string> ids = tree.Subtree(folderId);
-            return waypoints.Where(w => { string f = tree.FolderOf(w.Key); return f != null && ids.Contains(f); }).ToList();
-        }
-
-        // ---------- Window (Unity IMGUI) ----------
-
-        private void OnGUI()
-        {
-            if (!shown)
+            if (!inWorld)
             {
                 return;
             }
-            scale = Mathf.Max(1f, Screen.height / 1080f);
-            Matrix4x4 old = GUI.matrix;
-            GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1f));
-            if (!placed)
+            try
             {
-                placed = true;
-                float w = 440f, h = Mathf.Min(Screen.height / scale * 0.8f, 760f);
-                float x = Game.Setting(Config.Panel.leftSide, false) ? 16f : Screen.width / scale - w - 16f;
-                window = new Rect(x, 70f, w, h);
+                WaypointFrame f = WaypointFrameManager.getWaypointFrame();
+                if (f == null || !f.gameObject.activeInHierarchy)
+                {
+                    EndDrag(false);
+                    return;
+                }
+                if (f != frame || container == null)
+                {
+                    Attach(f);
+                }
+                HandleMouse();
+                if (dirty || Time.unscaledTime >= nextArrange)
+                {
+                    dirty = false;
+                    nextArrange = Time.unscaledTime + 0.5f;
+                    Arrange();
+                }
             }
-            Styles();
-            window = GUI.Window(0x57504644, window, DrawWindow, Text.Title);
-            GUI.matrix = old;
+            catch (Exception e)
+            {
+                Plugin.Warn("update failed: " + e);
+                nextArrange = Time.unscaledTime + 5f;
+            }
         }
 
-        private void Styles()
+        private void Attach(WaypointFrame f)
         {
-            if (folderStyle != null)
+            Detach();
+            frame = f;
+            container = f.container_waypoints.transform;
+            scroll = container.GetComponentInParent<ScrollRect>();
+            canvas = container.GetComponentInParent<Canvas>();
+            CreateNewFolderButton();
+            dirty = true;
+            Plugin.Log("attached to the waypoint list" + (scroll == null ? " (no scroll view found)" : ""));
+        }
+
+        private void Detach()
+        {
+            EndDrag(false);
+            EndRename(false);
+            foreach (FolderRow r in rows.Values)
+            {
+                if (r.Go != null)
+                {
+                    Destroy(r.Go);
+                }
+            }
+            rows.Clear();
+            basePadding.Clear();
+            barX.Clear();
+            if (newFolderRow != null)
+            {
+                Destroy(newFolderRow);
+            }
+            newFolderRow = null;
+            frame = null;
+            container = null;
+        }
+
+        // ---------- the list ----------
+
+        /// <summary>Puts every row in its place: folders sorted by name, each followed by its waypoints (in the game's
+        /// order), then the waypoints without folder. Rows inside a collapsed folder are hidden.</summary>
+        private void Arrange()
+        {
+            Character me = GameRoot.getClientCharacter();
+            if (container == null || me == null)
             {
                 return;
             }
-            folderStyle = new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, wordWrap = false, clipping = TextClipping.Clip };
-            waypointStyle = new GUIStyle(GUI.skin.label) { wordWrap = false, clipping = TextClipping.Clip };
-            selectedStyle = new GUIStyle(waypointStyle);
-            selectedStyle.normal.textColor = new Color(1f, 0.85f, 0.3f);
-            selectedStyle.hover.textColor = selectedStyle.normal.textColor;
-            smallStyle = new GUIStyle(GUI.skin.label) { fontSize = Math.Max(9, GUI.skin.label.fontSize - 2), wordWrap = true };
-        }
-
-        private void DrawWindow(int id)
-        {
-            bool changed = false;
-            HandleRenameKeys(ref changed);
-
-            if (api == null || !api.Ready)
+            var entries = new List<WaypointEntry>();
+            foreach (Transform child in container)
             {
-                GUILayout.Label(Text.NoApi, smallStyle);
-            }
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(Text.NewFolder))
-            {
-                StartRename(tree.Add(Text.NewFolderName, null), Text.NewFolderName);
-                changed = true;
-            }
-            if (GUILayout.Button(Text.ShowAll))
-            {
-                SetVisible(waypoints, true);
-            }
-            if (GUILayout.Button(Text.HideAll))
-            {
-                SetVisible(waypoints, false);
-            }
-            GUILayout.EndHorizontal();
-
-            if (selected.Count > 0 && picking == Pick.None)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Label(string.Format(Text.Selected, selected.Count));
-                if (GUILayout.Button(Text.MoveTo))
+                WaypointEntry e = child.GetComponent<WaypointEntry>();
+                if (e != null && (ghost == null || child.gameObject != ghost))
                 {
-                    picking = Pick.Waypoints;
-                }
-                if (GUILayout.Button(Text.ClearSelection, GUILayout.Width(110)))
-                {
-                    selected.Clear();
-                }
-                GUILayout.EndHorizontal();
-            }
-            else if (picking == Pick.None)
-            {
-                GUILayout.Label(Text.Hint, smallStyle);
-            }
-
-            scroll = GUILayout.BeginScrollView(scroll);
-            if (picking != Pick.None)
-            {
-                DrawPicker(ref changed);
-            }
-            else
-            {
-                DrawTree(ref changed);
-            }
-            GUILayout.EndScrollView();
-
-            if (!string.IsNullOrEmpty(status))
-            {
-                GUILayout.Label(status, smallStyle);
-            }
-            GUILayout.BeginHorizontal();
-            if (api != null && api.SetterCount > 1)
-            {
-                if (GUILayout.Button(string.Format(Text.Method, api.SetterIndex + 1, api.SetterCount)))
-                {
-                    api.NextSetter();
-                    Store.SaveSetter(GameVersion.Get(), api.SetterIndex);
-                    status = api.Current?.Describe();
+                    entries.Add(e);
                 }
             }
-            if (GUILayout.Button(Text.Diagnose))
-            {
-                try
-                {
-                    status = string.Format(Text.DiagnoseWritten, Diagnose.Write(api, waypoints));
-                }
-                catch (Exception e)
-                {
-                    status = e.Message;
-                }
-            }
-            if (GUILayout.Button(Text.Close))
-            {
-                if (manualOpen)
-                {
-                    SetManual(false);
-                }
-                else
-                {
-                    hiddenInMap = true;
-                }
-            }
-            GUILayout.EndHorizontal();
-
-            if (changed)
+            SharedWaypointSystem system = SharedWaypointSystem.Get();
+            if (system != null && system.getWaypointDict().Count > 0 && tree.Prune(k => ulong.TryParse(k, out ulong id) && system.getWaypointById(id) != null))
             {
                 Save();
             }
-            Plugin.TextFocused = renaming != null && GUI.GetNameOfFocusedControl() == RenameControl;
-            GUI.DragWindow(new Rect(0, 0, 10000, 22));
-        }
 
-        private void DrawTree(ref bool changed)
-        {
-            var hiddenUnder = new HashSet<string>(StringComparer.Ordinal);
-            foreach ((Folder f, int depth) in tree.Flatten())
+            foreach (string gone in rows.Keys.Where(id => tree.Get(id) == null).ToList())
             {
-                if (f.ParentId != null && (hiddenUnder.Contains(f.ParentId) || tree.Get(f.ParentId).Collapsed))
+                if (renaming != null && renaming.FolderId == gone)
                 {
-                    hiddenUnder.Add(f.Id);
+                    EndRename(false);
+                }
+                if (rows[gone].Go != null)
+                {
+                    Destroy(rows[gone].Go);
+                }
+                rows.Remove(gone);
+            }
+
+            var order = new List<Transform>();
+            var hidden = new HashSet<string>(StringComparer.Ordinal);
+            foreach ((Folder f, int depth) in tree.Flatten(true))
+            {
+                bool under = f.ParentId != null && (hidden.Contains(f.ParentId) || tree.Get(f.ParentId).Collapsed);
+                if (under)
+                {
+                    hidden.Add(f.Id);
+                }
+                FolderRow row = Row(f.Id);
+                if (row == null)
+                {
                     continue;
                 }
-                DrawFolder(f, depth, ref changed);
-                if (!f.Collapsed)
+                HashSet<string> subtree = tree.Subtree(f.Id);
+                List<ulong> inside = entries.Where(e => { string fo = tree.FolderOf(Key(e.waypointId)); return fo != null && subtree.Contains(fo); }).Select(e => e.waypointId).ToList();
+                Show(row.Go, !under);
+                FillRow(row, f, inside, me);
+                Indent(row.Go, row.ColorBar, depth);
+                order.Add(row.Go.transform);
+                foreach (WaypointEntry e in entries.Where(e => tree.FolderOf(Key(e.waypointId)) == f.Id))
                 {
-                    foreach (GameWaypoint w in In(f.Id))
-                    {
-                        DrawWaypoint(w, depth + 1);
-                    }
+                    Show(e.gameObject, !under && !f.Collapsed);
+                    Indent(e.gameObject, e.uiImage_color, depth + 1);
+                    order.Add(e.transform);
                 }
             }
-
-            List<GameWaypoint> loose = In(null).ToList();
-            GUILayout.Space(6);
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button(looseCollapsed ? "+" : "-", GUILayout.Width(22)))
+            foreach (WaypointEntry e in entries.Where(e => tree.FolderOf(Key(e.waypointId)) == null))
             {
-                looseCollapsed = !looseCollapsed;
+                Show(e.gameObject, true);
+                Indent(e.gameObject, e.uiImage_color, 0);
+                order.Add(e.transform);
             }
-            DrawEye(loose);
-            GUILayout.Label($"{Text.NoFolder} ({loose.Count})", folderStyle);
-            GUILayout.EndHorizontal();
-            if (!looseCollapsed)
+            for (int i = 0; i < order.Count; i++)
             {
-                foreach (GameWaypoint w in loose)
+                if (order[i].GetSiblingIndex() != i)
                 {
-                    DrawWaypoint(w, 1);
+                    order[i].SetSiblingIndex(i);
                 }
-            }
-            if (waypoints.Count == 0 && api != null && api.Ready)
-            {
-                GUILayout.Label(Text.NoWaypoints, smallStyle);
             }
         }
 
-        private void DrawFolder(Folder f, int depth, ref bool changed)
-        {
-            List<GameWaypoint> inside = InSubtree(f.Id);
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(depth * 16);
-            if (GUILayout.Button(f.Collapsed ? "+" : "-", GUILayout.Width(22)))
-            {
-                f.Collapsed = !f.Collapsed;
-                changed = true;
-            }
-            DrawEye(inside);
-            if (renaming == f.Id)
-            {
-                GUI.SetNextControlName(RenameControl);
-                renameText = GUILayout.TextField(renameText, FolderTree.MaxNameLength, GUILayout.MinWidth(120));
-                if (focusRename)
-                {
-                    focusRename = false;
-                    GUI.FocusControl(RenameControl);
-                }
-                if (GUILayout.Button(Text.Ok, GUILayout.Width(40)))
-                {
-                    CommitRename(ref changed);
-                }
-            }
-            else
-            {
-                if (GUILayout.Button($"{f.Name} ({inside.Count})", folderStyle, GUILayout.MinWidth(80)))
-                {
-                    f.Collapsed = !f.Collapsed;
-                    changed = true;
-                }
-            }
-            GUILayout.FlexibleSpace();
-            if (GUILayout.Button("...", GUILayout.Width(32)))
-            {
-                actionsFor = actionsFor == f.Id ? null : f.Id;
-                confirmDelete = null;
-            }
-            GUILayout.EndHorizontal();
+        private static string Key(ulong waypointId) => waypointId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-            if (confirmDelete == f.Id)
+        private static void Show(GameObject go, bool on)
+        {
+            if (go.activeSelf != on)
             {
-                GUILayout.BeginHorizontal();
-                GUILayout.Space(depth * 16 + 26);
-                GUILayout.Label(string.Format(Text.ConfirmDelete, f.Name), smallStyle, GUILayout.MaxWidth(260));
-                if (GUILayout.Button(Text.Yes, GUILayout.Width(50)))
-                {
-                    tree.Delete(f.Id);
-                    confirmDelete = null;
-                    actionsFor = null;
-                    changed = true;
-                }
-                if (GUILayout.Button(Text.No, GUILayout.Width(50)))
-                {
-                    confirmDelete = null;
-                }
-                GUILayout.EndHorizontal();
-            }
-            else if (actionsFor == f.Id)
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Space(depth * 16 + 26);
-                if (GUILayout.Button(Text.Rename))
-                {
-                    StartRename(f.Id, f.Name);
-                    actionsFor = null;
-                }
-                if (GUILayout.Button(Text.Subfolder))
-                {
-                    f.Collapsed = false;
-                    StartRename(tree.Add(Text.NewFolderName, f.Id), Text.NewFolderName);
-                    actionsFor = null;
-                    changed = true;
-                }
-                if (GUILayout.Button("^", GUILayout.Width(26)))
-                {
-                    changed |= tree.MoveSibling(f.Id, -1);
-                }
-                if (GUILayout.Button("v", GUILayout.Width(26)))
-                {
-                    changed |= tree.MoveSibling(f.Id, 1);
-                }
-                if (GUILayout.Button(Text.Move))
-                {
-                    picking = Pick.Folder;
-                    pickFolder = f.Id;
-                    actionsFor = null;
-                }
-                if (GUILayout.Button(Text.Delete))
-                {
-                    confirmDelete = f.Id;
-                }
-                GUILayout.EndHorizontal();
+                go.SetActive(on);
             }
         }
 
-        private void DrawWaypoint(GameWaypoint w, int depth)
+        /// <summary>Indents a row by its layout padding (the game's row: HorizontalLayoutGroup, left 18) and moves its
+        /// colour bar (outside the layout, at x 2) along.</summary>
+        private void Indent(GameObject go, Image bar, int depth)
         {
-            GUILayout.BeginHorizontal();
-            GUILayout.Space(depth * 16 + 4);
-            bool now = GUILayout.Toggle(w.Visible, "", GUILayout.Width(22));
-            if (now != w.Visible)
-            {
-                SetVisible(new[] { w }, now);
-            }
-            Rect swatch = GUILayoutUtility.GetRect(12, 12, GUILayout.Width(12), GUILayout.Height(12));
-            if (w.Color.HasValue && Event.current.type == EventType.Repaint)
-            {
-                Color old = GUI.color;
-                GUI.color = w.Color.Value;
-                GUI.DrawTexture(new Rect(swatch.x, swatch.y + 4, 12, 12), Texture2D.whiteTexture);
-                GUI.color = old;
-            }
-            bool isSelected = selected.Contains(w.Key);
-            string label = (isSelected ? "> " : "") + w.Name + (w.Shared ? " " + Text.SharedMark : "");
-            if (GUILayout.Button(label, isSelected ? selectedStyle : waypointStyle, GUILayout.MinWidth(80)))
-            {
-                if (!selected.Remove(w.Key))
-                {
-                    selected.Add(w.Key);
-                }
-            }
-            GUILayout.FlexibleSpace();
-            GUILayout.EndHorizontal();
-        }
-
-        /// <summary>Show/hide box for a group of waypoints: ticked = all shown, "~" = some shown.</summary>
-        private void DrawEye(List<GameWaypoint> group)
-        {
-            int state = Visibility.Of(group.Select(w => w.Visible));
-            GUI.enabled = state != Visibility.Empty;
-            bool now = GUILayout.Toggle(state == Visibility.All, state == Visibility.Mixed ? "~" : "", GUILayout.Width(state == Visibility.Mixed ? 34 : 22));
-            GUI.enabled = true;
-            if (now != (state == Visibility.All))
-            {
-                SetVisible(group, now);
-            }
-        }
-
-        private void DrawPicker(ref bool changed)
-        {
-            Folder moving = picking == Pick.Folder ? tree.Get(pickFolder) : null;
-            GUILayout.Label(moving != null ? string.Format(Text.PickForFolder, moving.Name) : string.Format(Text.PickForWaypoints, selected.Count), folderStyle);
-            string target = "";
-            if (GUILayout.Button(moving != null ? Text.TopLevel : Text.NoFolder))
-            {
-                target = null;
-            }
-            foreach ((Folder f, int depth) in tree.Flatten())
-            {
-                GUILayout.BeginHorizontal();
-                GUILayout.Space(depth * 16);
-                GUI.enabled = moving == null || !tree.IsInside(f.Id, moving.Id);
-                if (GUILayout.Button(f.Name))
-                {
-                    target = f.Id;
-                }
-                GUI.enabled = true;
-                GUILayout.EndHorizontal();
-            }
-            if (GUILayout.Button(Text.Cancel))
-            {
-                picking = Pick.None;
-                return;
-            }
-            if (target == "")
+            LayoutGroup group = go.GetComponent<LayoutGroup>();
+            if (group == null || group.padding == null)
             {
                 return;
             }
-            if (moving != null)
+            int key = go.GetInstanceID();
+            if (!basePadding.TryGetValue(key, out int baseLeft))
             {
-                tree.SetParent(moving.Id, target);
-                if (target != null)
+                baseLeft = group.padding.left;
+                basePadding[key] = baseLeft;
+                if (bar != null)
                 {
-                    tree.Get(target).Collapsed = false;
+                    barX[key] = ((RectTransform)bar.transform).anchoredPosition.x;
                 }
             }
-            else
+            int left = baseLeft + Mathf.RoundToInt(depth * IndentPx);
+            if (group.padding.left != left)
             {
-                foreach (string key in selected)
+                group.padding.left = left;
+                if (bar != null && barX.TryGetValue(key, out float x))
                 {
-                    tree.Put(key, target);
+                    var rt = (RectTransform)bar.transform;
+                    rt.anchoredPosition = new Vector2(x + depth * IndentPx, rt.anchoredPosition.y);
                 }
-                selected.Clear();
-                if (target != null)
-                {
-                    for (Folder f = tree.Get(target); f != null; f = tree.Get(f.ParentId))
-                    {
-                        f.Collapsed = false;
-                    }
-                }
-            }
-            picking = Pick.None;
-            changed = true;
-        }
-
-        private void StartRename(string folderId, string current)
-        {
-            if (folderId == null)
-            {
-                status = Text.TooManyFolders;
-                return;
-            }
-            renaming = folderId;
-            renameText = current;
-            focusRename = true;
-        }
-
-        private void CommitRename(ref bool changed)
-        {
-            if (renaming != null)
-            {
-                changed |= tree.Rename(renaming, renameText);
-            }
-            EndTyping();
-        }
-
-        private void HandleRenameKeys(ref bool changed)
-        {
-            Event e = Event.current;
-            if (renaming == null || e.type != EventType.KeyDown || GUI.GetNameOfFocusedControl() != RenameControl)
-            {
-                return;
-            }
-            if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-            {
-                CommitRename(ref changed);
-                e.Use();
-            }
-            else if (e.keyCode == KeyCode.Escape)
-            {
-                EndTyping();
-                e.Use();
+                LayoutRebuilder.MarkLayoutForRebuild((RectTransform)go.transform);
             }
         }
 
-        private void OnDestroy()
+        /// <summary>The row of a folder, made from the game's waypoint row the first time it is needed.</summary>
+        private FolderRow Row(string folderId)
         {
-            Plugin.MouseOver = false;
-            Plugin.TextFocused = false;
-            if (cursorTaken)
+            if (rows.TryGetValue(folderId, out FolderRow row) && row.Go != null)
             {
-                SetManual(false);
+                return row;
             }
-        }
-    }
-
-    /// <summary>Name of the loaded world (save), so every world keeps its own folders. Null when the game does not show it.</summary>
-    internal static class World
-    {
-        private static MemberInfo member;
-        private static bool searched;
-
-        public static string Current()
-        {
-            if (!searched)
-            {
-                searched = true;
-                member = Find();
-                Plugin.Log("world name: " + (member != null ? $"{member.DeclaringType?.Name}.{member.Name}" : "not found"));
-            }
-            try
-            {
-                object v = member is FieldInfo f ? f.GetValue(null) : (member as PropertyInfo)?.GetValue(null);
-                string s = v as string;
-                return string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-            }
-            catch (Exception)
+            if (ResourceDB.ui_waypointEntry == null)
             {
                 return null;
             }
+            GameObject go = Instantiate(ResourceDB.ui_waypointEntry, container);
+            go.name = "WaypointFolder_" + folderId;
+            WaypointEntry template = go.GetComponent<WaypointEntry>();
+            row = new FolderRow
+            {
+                FolderId = folderId,
+                Go = go,
+                Rect = (RectTransform)go.transform,
+                Name = template.uiText_description,
+                Info = template.uiText_position,
+                ColorBar = template.uiImage_color,
+                Eye = template.uiImage_hideShowIcon,
+                Arrow = template.uiImage_sharedIcon,
+            };
+            template.uiImage_nonSharedIcon.gameObject.SetActive(false);
+            row.Arrow.gameObject.SetActive(true);
+            row.Arrow.sprite = ResourceDB.resourceLinker != null ? ResourceDB.resourceLinker.sprite_waypointArrow : row.Arrow.sprite;
+            template.uiRaycastTooltip_delete.setTooltipText(Text.DeleteTip);
+            template.uiRaycastTooltip_edit.setTooltipText(Text.RenameTip);
+            template.uiRaycastTooltip_toggleVisibility.setTooltipText(Text.EyeTip);
+            Button delete = ButtonOf(template.uiRaycastTooltip_delete);
+            Button edit = ButtonOf(template.uiRaycastTooltip_edit);
+            Button eye = ButtonOf(template.uiRaycastTooltip_toggleVisibility);
+            foreach (Button b in go.GetComponentsInChildren<Button>(true))
+            {
+                Rewire(b, b == delete ? () => DeleteFolder(folderId)
+                    : b == edit ? () => StartRename(folderId)
+                    : b == eye ? () => ToggleFolder(folderId)
+                    : (UnityAction)null);
+            }
+            DestroyImmediate(template);
+            rows[folderId] = row;
+            return row;
         }
 
-        private static MemberInfo Find()
+        private static Button ButtonOf(Component c) => c == null ? null : c.GetComponent<Button>() ?? c.GetComponentInParent<Button>();
+
+        /// <summary>Takes the prefab's click targets (the game's waypoint row methods) off a button and sets ours.</summary>
+        private static void Rewire(Button b, UnityAction action)
         {
-            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
-            var found = new List<MemberInfo>();
-            foreach (string typeName in new[] { "GameRoot", "GlobalStateManager", "SaveManager", "WorldManager" })
+            if (b == null)
             {
-                Type t = AccessTools.TypeByName(typeName);
-                if (t == null)
+                return;
+            }
+            Button.ButtonClickedEvent ev = b.onClick;
+            for (int i = 0; i < ev.GetPersistentEventCount(); i++)
+            {
+                ev.SetPersistentListenerState(i, UnityEventCallState.Off);
+            }
+            ev.RemoveAllListeners();
+            if (action != null)
+            {
+                ev.AddListener(action);
+            }
+        }
+
+        private void FillRow(FolderRow row, Folder f, List<ulong> inside, Character me)
+        {
+            if (renaming != row)
+            {
+                row.Name.setText("<b>" + Escape(f.Name) + "</b>");
+            }
+            row.Info.setText(inside.Count == 0 ? Text.Empty : string.Format(inside.Count == 1 ? Text.OneWaypoint : Text.Waypoints, inside.Count));
+            row.ColorBar.color = dropHighlight == row ? Color.white : FolderColor;
+            row.Arrow.color = FolderColor;
+            row.Arrow.transform.localRotation = Quaternion.Euler(0f, 0f, f.Collapsed ? -90f : 180f);
+            int state = Visibility.Of(inside.Select(id => me.isWaypointVisibleAtHud(id)));
+            if (ResourceDB.resourceLinker != null)
+            {
+                row.Eye.sprite = state == Visibility.None ? ResourceDB.resourceLinker.sprite_waypointHide : ResourceDB.resourceLinker.sprite_waypointShow;
+            }
+            Color c = row.Eye.color;
+            c.a = state == Visibility.Mixed || state == Visibility.Empty ? 0.45f : 1f;
+            row.Eye.color = c;
+        }
+
+        private static string Escape(string s) => s.Replace("<", "<\u200B");
+
+        // ---------- folder actions ----------
+
+        private void CreateNewFolderButton()
+        {
+            WaypointFrameManager manager = frame.GetComponentInParent<WaypointFrameManager>();
+            UIButton source = manager == null ? null : manager.GetComponentsInChildren<UIButton>(true).FirstOrDefault(b => Calls(b.button, "onClick_addNewWaypointPosition"))
+                ?? manager?.GetComponentsInChildren<UIButton>(true).FirstOrDefault(b => Calls(b.button, "onClick_addNewWaypointCoordinates"));
+            if (source == null || scroll == null)
+            {
+                Plugin.Warn("'new waypoint' button not found: no 'New folder' button");
+                return;
+            }
+            Transform buttonRow = source.transform.parent;
+            newFolderRow = Instantiate(buttonRow.gameObject, scroll.transform.parent);
+            newFolderRow.name = "WaypointFolders_NewFolder";
+            newFolderRow.transform.SetSiblingIndex(scroll.transform.GetSiblingIndex());
+            UIButton[] buttons = newFolderRow.GetComponentsInChildren<UIButton>(true);
+            UIButton keep = buttons.FirstOrDefault(b => b.name == source.name) ?? buttons.FirstOrDefault();
+            foreach (UIButton b in buttons.Where(b => b != keep))
+            {
+                Destroy(b.gameObject);
+            }
+            if (keep != null)
+            {
+                keep.useStaticPOT = false;
+                keep.tmp_text.text = Text.NewFolder;
+                Rewire(keep.button, NewFolder);
+            }
+        }
+
+        private static bool Calls(Button b, string method)
+        {
+            if (b == null)
+            {
+                return false;
+            }
+            for (int i = 0; i < b.onClick.GetPersistentEventCount(); i++)
+            {
+                if (b.onClick.GetPersistentMethodName(i) == method)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void NewFolder()
+        {
+            string id = tree.Add(Text.NewFolder, null);
+            if (id == null)
+            {
+                return;
+            }
+            Save();
+            Arrange();
+            StartRename(id);
+        }
+
+        private void DeleteFolder(string folderId)
+        {
+            tree.Delete(folderId);
+            Save();
+            dirty = true;
+        }
+
+        /// <summary>Shows every waypoint of the folder (and its subfolders), or hides them all when all are shown,
+        /// the same way the game's eye button does it for one waypoint.</summary>
+        private void ToggleFolder(string folderId)
+        {
+            Character me = GameRoot.getClientCharacter();
+            SharedWaypointSystem system = SharedWaypointSystem.Get();
+            if (me == null || system == null)
+            {
+                return;
+            }
+            HashSet<string> subtree = tree.Subtree(folderId);
+            List<ulong> ids = system.getWaypointDict().Keys
+                .Where(id => { string f = tree.FolderOf(Key(id)); return f != null && subtree.Contains(f) && system.canClientSeeWaypoint(system.getWaypointById(id)); })
+                .ToList();
+            bool show = Visibility.Of(ids.Select(me.isWaypointVisibleAtHud)) != Visibility.All;
+            foreach (ulong id in ids.Where(id => me.isWaypointVisibleAtHud(id) != show))
+            {
+                GameRoot.addLockstepEvent(new Character.ToggleWaypointVisibility(me.usernameHash, id, show));
+            }
+            dirty = true;
+        }
+
+        private void ToggleCollapsed(string folderId)
+        {
+            Folder f = tree.Get(folderId);
+            if (f != null)
+            {
+                f.Collapsed = !f.Collapsed;
+                Save();
+                dirty = true;
+            }
+        }
+
+        // ---------- renaming: the game's own text field (from the waypoint edit window) in the row ----------
+
+        private void StartRename(string folderId)
+        {
+            EndRename(true);
+            FolderRow row = Row(folderId);
+            WaypointFrameManager manager = frame == null ? null : frame.GetComponentInParent<WaypointFrameManager>();
+            UIInputField source = manager?.inputFrame != null ? manager.inputFrame.uiInput_editDescription : null;
+            if (row == null || source == null)
+            {
+                Plugin.Warn("no text field to copy: cannot rename");
+                return;
+            }
+            renaming = row;
+            Transform nameT = row.Name.transform;
+            renameField = Instantiate(source.gameObject, nameT.parent);
+            renameField.name = "WaypointFolders_Rename";
+            renameField.transform.SetSiblingIndex(nameT.GetSiblingIndex());
+            renameField.SetActive(true);
+            nameT.gameObject.SetActive(false);
+            UIInputField ui = renameField.GetComponent<UIInputField>();
+            ui.returnEvent = new UnityEvent();
+            TMP_InputField input = ui.tmp_inputField;
+            // The copy still points at the edit window (confirm, cancel): take every event off it.
+            input.onEndEdit = new TMP_InputField.SubmitEvent();
+            input.onSubmit = new TMP_InputField.SubmitEvent();
+            input.onValueChanged = new TMP_InputField.OnChangeEvent();
+            input.onSelect = new TMP_InputField.SelectionEvent();
+            input.onDeselect = new TMP_InputField.SelectionEvent();
+            input.characterLimit = FolderTree.MaxNameLength;
+            input.text = tree.Get(folderId)?.Name ?? "";
+            input.onEndEdit.AddListener(_ => EndRename(!Input.GetKey(KeyCode.Escape)));
+            EventSystem.current?.SetSelectedGameObject(input.gameObject);
+            input.Select();
+            input.ActivateInputField();
+        }
+
+        private void EndRename(bool keep)
+        {
+            FolderRow row = renaming;
+            GameObject field = renameField;
+            renaming = null;
+            renameField = null;
+            if (row == null)
+            {
+                return;
+            }
+            if (keep && field != null)
+            {
+                string text = field.GetComponent<UIInputField>()?.tmp_inputField?.text;
+                if (tree.Rename(row.FolderId, text))
+                {
+                    Save();
+                }
+            }
+            if (field != null)
+            {
+                Destroy(field);
+            }
+            if (row.Name != null)
+            {
+                row.Name.gameObject.SetActive(true);
+            }
+            dirty = true;
+        }
+
+        // ---------- mouse: click a folder to open/close it, drag rows onto folders ----------
+
+        private Camera UiCamera => canvas == null || canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+
+        private bool Over(RectTransform rt, Vector2 screen) => rt != null && RectTransformUtility.RectangleContainsScreenPoint(rt, screen, UiCamera);
+
+        /// <summary>The visible row (folder or waypoint) under the mouse, null over buttons, text fields or outside.</summary>
+        private RectTransform RowAt(Vector2 screen, bool ignoreButtons)
+        {
+            if (container == null || (scroll != null && !Over(scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform, screen)))
+            {
+                return null;
+            }
+            foreach (Transform child in container)
+            {
+                if (!child.gameObject.activeInHierarchy || (ghost != null && child.gameObject == ghost))
                 {
                     continue;
                 }
-                found.AddRange(t.GetFields(flags).Where(f => f.FieldType == typeof(string)));
-                found.AddRange(t.GetProperties(flags).Where(p => p.PropertyType == typeof(string) && p.GetIndexParameters().Length == 0 && p.GetGetMethod(true) != null));
-            }
-            string[] preferred = { "worldname", "currentworldname", "savegamename", "currentsavegamename", "savename", "worldfilename", "savegamefilename" };
-            foreach (string name in preferred)
-            {
-                MemberInfo m = found.FirstOrDefault(x => x.Name.ToLowerInvariant().TrimStart('_') == name);
-                if (m != null)
+                var rt = (RectTransform)child;
+                if (!Over(rt, screen))
                 {
-                    return m;
+                    continue;
+                }
+                // buttons and text fields inside the row handle their own clicks (the row itself is a button too)
+                if (!ignoreButtons && child.GetComponentsInChildren<Selectable>().Any(s => s.transform != child && Over((RectTransform)s.transform, screen)))
+                {
+                    return null;
+                }
+                return rt;
+            }
+            return null;
+        }
+
+        private FolderRow FolderRowOf(Transform t) => t == null ? null : rows.Values.FirstOrDefault(r => r.Go == t.gameObject);
+
+        private bool InList(Vector2 screen) => scroll != null && Over(scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform, screen);
+
+        private void HandleMouse()
+        {
+            Vector2 mouse = Input.mousePosition;
+            if (Input.GetMouseButtonDown(0) && renaming == null)
+            {
+                pressed = RowAt(mouse, false);
+                pressPos = mouse;
+            }
+            if (pressed != null && Input.GetMouseButton(0) && !dragging && (mouse - pressPos).magnitude > DragThresholdPx * (canvas != null ? canvas.scaleFactor : 1f))
+            {
+                StartDrag();
+            }
+            if (dragging)
+            {
+                MoveDrag(mouse);
+            }
+            if (Input.GetMouseButtonUp(0))
+            {
+                if (dragging)
+                {
+                    EndDrag(true);
+                }
+                else if (pressed != null && RowAt(mouse, false) == pressed)
+                {
+                    FolderRow row = FolderRowOf(pressed);
+                    if (row != null)
+                    {
+                        ToggleCollapsed(row.FolderId);
+                    }
+                }
+                pressed = null;
+            }
+        }
+
+        private void StartDrag()
+        {
+            if (pressed == null || canvas == null)
+            {
+                return;
+            }
+            dragging = true;
+            if (scroll != null)
+            {
+                scroll.StopMovement();
+                scroll.enabled = false;
+            }
+            ghost = Instantiate(pressed.gameObject, canvas.transform);
+            ghost.name = "WaypointFolders_Drag";
+            foreach (WaypointEntry e in ghost.GetComponentsInChildren<WaypointEntry>(true))
+            {
+                Destroy(e);
+            }
+            CanvasGroup g = ghost.GetComponent<CanvasGroup>() ?? ghost.AddComponent<CanvasGroup>();
+            g.alpha = 0.85f;
+            g.blocksRaycasts = false;
+            g.interactable = false;
+            var rt = (RectTransform)ghost.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.1f, 0.5f);
+            rt.sizeDelta = pressed.rect.size;
+            rt.localScale = pressed.lossyScale.x > 0 && canvas.transform.lossyScale.x > 0 ? Vector3.one * (pressed.lossyScale.x / canvas.transform.lossyScale.x) : Vector3.one;
+            pressedGroup = pressed.GetComponent<CanvasGroup>();
+            pressedGroupAdded = pressedGroup == null;
+            if (pressedGroupAdded)
+            {
+                pressedGroup = pressed.gameObject.AddComponent<CanvasGroup>();
+            }
+            pressedAlpha = pressedGroup.alpha;
+            pressedGroup.alpha = 0.35f;
+            MoveDrag(Input.mousePosition);
+        }
+
+        private void MoveDrag(Vector2 mouse)
+        {
+            if (ghost != null && RectTransformUtility.ScreenPointToWorldPointInRectangle((RectTransform)canvas.transform, mouse, UiCamera, out Vector3 world))
+            {
+                ghost.transform.position = world;
+            }
+            FolderRow target = DropFolderRow(mouse);
+            if (target != dropHighlight)
+            {
+                dropHighlight = target;
+                dirty = true;
+            }
+            // scroll the list when the mouse is near its top or bottom edge
+            RectTransform view = scroll == null ? null : (scroll.viewport != null ? scroll.viewport : (RectTransform)scroll.transform);
+            if (view != null && scroll.content != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(view, mouse, UiCamera, out Vector2 local))
+            {
+                Rect r = view.rect;
+                float edge = Mathf.Min(40f, r.height / 4f);
+                float extra = scroll.content.rect.height - r.height;
+                if (extra > 1f && local.x >= r.xMin && local.x <= r.xMax)
+                {
+                    float step = 600f * Time.unscaledDeltaTime / extra;
+                    if (local.y > r.yMax - edge && local.y <= r.yMax + edge)
+                    {
+                        scroll.verticalNormalizedPosition = Mathf.Clamp01(scroll.verticalNormalizedPosition + step);
+                    }
+                    else if (local.y < r.yMin + edge && local.y >= r.yMin - edge)
+                    {
+                        scroll.verticalNormalizedPosition = Mathf.Clamp01(scroll.verticalNormalizedPosition - step);
+                    }
                 }
             }
-            return found.FirstOrDefault(x =>
+        }
+
+        /// <summary>The folder a drop at this point goes into: the folder row under the mouse, or the folder of the
+        /// waypoint row under it. Null = no folder (top level).</summary>
+        private FolderRow DropFolderRow(Vector2 mouse)
+        {
+            RectTransform at = RowAt(mouse, true);
+            if (at == null || at == pressed)
             {
-                string n = x.Name.ToLowerInvariant();
-                return (n.Contains("world") || n.Contains("savegame")) && n.Contains("name") && !n.Contains("default") && !n.Contains("path");
-            });
+                return null;
+            }
+            FolderRow row = FolderRowOf(at);
+            if (row != null)
+            {
+                return row;
+            }
+            WaypointEntry e = at.GetComponent<WaypointEntry>();
+            string folder = e != null ? tree.FolderOf(Key(e.waypointId)) : null;
+            return folder != null ? Row(folder) : null;
+        }
+
+        private void EndDrag(bool drop)
+        {
+            if (!dragging)
+            {
+                pressed = null;
+                return;
+            }
+            dragging = false;
+            Vector2 mouse = Input.mousePosition;
+            if (drop && pressed != null && InList(mouse))
+            {
+                FolderRow target = DropFolderRow(mouse);
+                string targetId = target?.FolderId;
+                FolderRow moving = FolderRowOf(pressed);
+                WaypointEntry entry = pressed.GetComponent<WaypointEntry>();
+                bool changed = false;
+                if (moving != null && moving.FolderId != targetId)
+                {
+                    changed = tree.SetParent(moving.FolderId, targetId);
+                }
+                else if (entry != null && tree.FolderOf(Key(entry.waypointId)) != targetId)
+                {
+                    tree.Put(Key(entry.waypointId), targetId);
+                    changed = true;
+                }
+                if (changed)
+                {
+                    for (Folder f = tree.Get(targetId); f != null; f = tree.Get(f.ParentId))
+                    {
+                        f.Collapsed = false;
+                    }
+                    Save();
+                }
+            }
+            if (ghost != null)
+            {
+                Destroy(ghost);
+            }
+            ghost = null;
+            if (pressedGroup != null)
+            {
+                if (pressedGroupAdded)
+                {
+                    Destroy(pressedGroup);
+                }
+                else
+                {
+                    pressedGroup.alpha = pressedAlpha;
+                }
+            }
+            pressedGroup = null;
+            if (scroll != null)
+            {
+                scroll.enabled = true;
+            }
+            dropHighlight = null;
+            pressed = null;
+            dirty = true;
         }
     }
 
-    internal static class GameVersion
+    /// <summary>Name of the loaded world (save), so every world keeps its own folders. Null when it cannot be read.</summary>
+    internal static class World
     {
-        private static string cached;
-
-        public static string Get()
+        /// <summary>The playthrough id (a GUID kept in the save, the same for every save of one world and for
+        /// multiplayer clients), or "name_identifier" of the world when an old save has none.</summary>
+        public static string Current()
         {
-            if (cached != null)
-            {
-                return cached;
-            }
             try
             {
-                string file = Path.Combine(Application.dataPath, "..", "version.txt");
-                cached = File.Exists(file) ? File.ReadAllText(file).Trim() : Application.version;
+                string id = GameRoot.getPlaythroughId();
+                return !string.IsNullOrWhiteSpace(id) ? id : GameRoot.getWorldName() + "_" + GameRoot.getWorldIdentifier();
             }
-            catch (Exception)
+            catch (Exception e)
             {
-                cached = Application.version;
+                Plugin.Warn("world name: " + e.Message);
+                return null;
             }
-            return cached;
         }
     }
 
-    /// <summary>Window texts: German when the system language is German, otherwise English.</summary>
+    /// <summary>Texts: German when the system language is German, otherwise English.</summary>
     internal static class Text
     {
         private static readonly bool De = Application.systemLanguage == SystemLanguage.German;
 
-        public static string Title => De ? "Wegpunkt-Ordner" : "Waypoint Folders";
-        public static string NewFolder => De ? "Neuer Ordner" : "New folder";
-        public static string NewFolderName => De ? "Neuer Ordner" : "New folder";
-        public static string ShowAll => De ? "Alle zeigen" : "Show all";
-        public static string HideAll => De ? "Alle ausblenden" : "Hide all";
-        public static string Hint => De ? "Wegpunkt anklicken = markieren, dann verschieben. Haken = ein-/ausblenden, \"...\" = Ordner bearbeiten."
-            : "Click waypoints to mark them, then move them. Tick = show/hide, \"...\" = edit folder.";
-        public static string Selected => De ? "{0} markiert" : "{0} marked";
-        public static string MoveTo => De ? "Verschieben nach ..." : "Move to ...";
-        public static string ClearSelection => De ? "Aufheben" : "Unmark";
-        public static string NoFolder => De ? "Ohne Ordner" : "No folder";
-        public static string TopLevel => De ? "Oberste Ebene" : "Top level";
-        public static string PickForWaypoints => De ? "Ziel für {0} Wegpunkt(e):" : "Target for {0} waypoint(s):";
-        public static string PickForFolder => De ? "Ordner \"{0}\" verschieben nach:" : "Move folder \"{0}\" to:";
-        public static string Cancel => De ? "Abbrechen" : "Cancel";
-        public static string Rename => De ? "Umbenennen" : "Rename";
-        public static string Subfolder => De ? "+ Unterordner" : "+ Subfolder";
-        public static string Move => De ? "Verschieben" : "Move";
-        public static string Delete => De ? "Löschen" : "Delete";
-        public static string ConfirmDelete => De ? "\"{0}\" löschen? Inhalt rutscht eine Ebene hoch." : "Delete \"{0}\"? Its content moves one level up.";
-        public static string Yes => De ? "Ja" : "Yes";
-        public static string No => De ? "Nein" : "No";
-        public static string Ok => "OK";
-        public static string SharedMark => De ? "(geteilt)" : "(shared)";
-        public static string NoWaypoints => De ? "Keine Wegpunkte gefunden. Falls du welche hast: Diagnose klicken." : "No waypoints found. If you have some: click Diagnose.";
-        public static string NoApi => De ? "Die Wegpunkte des Spiels wurden nicht gefunden (Spiel-Update?). Diagnose klicken." : "The game's waypoints were not found (game update?). Click Diagnose.";
-        public static string TooManyFolders => De ? "Zu viele Ordner." : "Too many folders.";
-        public static string TryingOther => De ? "Ein-/Ausblenden hat nicht gewirkt, versuche Methode {0} von {1} ..." : "Show/hide did not work, trying method {0} of {1} ...";
-        public static string CannotShowHide => De ? "Ein-/Ausblenden klappt mit keiner Methode. Bitte Diagnose klicken." : "Show/hide works with no method. Please click Diagnose.";
-        public static string ShowHideFailed => De ? "Ein-/Ausblenden fehlgeschlagen: {0}" : "Show/hide failed: {0}";
-        public static string Method => De ? "Methode {0}/{1}" : "Method {0}/{1}";
-        public static string Diagnose => "Diagnose";
-        public static string DiagnoseWritten => De ? "Diagnose geschrieben: {0}" : "Diagnose written: {0}";
-        public static string Close => De ? "Schließen" : "Close";
+        public static string NewFolder => De ? "Neuer Ordner" : "New Folder";
+        public static string Empty => De ? "Leer, Wegpunkte hierher ziehen" : "Empty, drag waypoints here";
+        public static string OneWaypoint => De ? "1 Wegpunkt" : "1 waypoint";
+        public static string Waypoints => De ? "{0} Wegpunkte" : "{0} waypoints";
+        public static string DeleteTip => De ? "Ordner löschen (Wegpunkte bleiben)" : "Delete folder (waypoints stay)";
+        public static string RenameTip => De ? "Ordner umbenennen" : "Rename folder";
+        public static string EyeTip => De ? "Alle Wegpunkte im Ordner ein-/ausblenden" : "Show/hide all waypoints in the folder";
     }
 }

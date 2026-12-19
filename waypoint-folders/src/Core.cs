@@ -214,14 +214,20 @@ namespace WaypointFolders
             return d;
         }
 
-        /// <summary>All folders in display order (depth first), with their depth.</summary>
-        public List<(Folder folder, int depth)> Flatten()
+        /// <summary>All folders in display order (depth first), with their depth. byName: siblings sorted by name
+        /// (numbers in names compare as numbers, so "2" comes before "10"), otherwise in list order.</summary>
+        public List<(Folder folder, int depth)> Flatten(bool byName = false)
         {
             var list = new List<(Folder, int)>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             void Walk(string parent, int depth)
             {
-                foreach (Folder f in Children(parent).ToList())
+                List<Folder> children = Children(parent).ToList();
+                if (byName)
+                {
+                    children = children.OrderBy(f => f.Name, NaturalComparer.Instance).ThenBy(f => f.Id, StringComparer.Ordinal).ToList();
+                }
+                foreach (Folder f in children)
                 {
                     if (seen.Add(f.Id))
                     {
@@ -232,6 +238,17 @@ namespace WaypointFolders
             }
             Walk(null, 0);
             return list;
+        }
+
+        /// <summary>Drops waypoints that no longer exist from the folders. Returns true when something was dropped.</summary>
+        public bool Prune(Func<string, bool> exists)
+        {
+            List<string> gone = Assign.Keys.Where(k => !exists(k)).ToList();
+            foreach (string k in gone)
+            {
+                Assign.Remove(k);
+            }
+            return gone.Count > 0;
         }
 
         /// <summary>Folders whose parent is missing or that form a loop become top level (a hand-edited file).</summary>
@@ -317,6 +334,45 @@ namespace WaypointFolders
                 }
             }
             return sb.ToString();
+        }
+    }
+
+    /// <summary>Compares names case-insensitively, runs of digits by their number ("Mine 2" before "Mine 10").</summary>
+    public sealed class NaturalComparer : IComparer<string>
+    {
+        public static readonly NaturalComparer Instance = new NaturalComparer();
+
+        public int Compare(string a, string b)
+        {
+            a = a ?? "";
+            b = b ?? "";
+            int i = 0, j = 0;
+            while (i < a.Length && j < b.Length)
+            {
+                if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+                {
+                    int si = i, sj = j;
+                    while (i < a.Length && char.IsDigit(a[i])) i++;
+                    while (j < b.Length && char.IsDigit(b[j])) j++;
+                    string na = a.Substring(si, i - si).TrimStart('0'), nb = b.Substring(sj, j - sj).TrimStart('0');
+                    int c = na.Length != nb.Length ? na.Length.CompareTo(nb.Length) : string.CompareOrdinal(na, nb);
+                    if (c != 0)
+                    {
+                        return c;
+                    }
+                }
+                else
+                {
+                    int c = string.Compare(a[i].ToString(), b[j].ToString(), StringComparison.CurrentCultureIgnoreCase);
+                    if (c != 0)
+                    {
+                        return c;
+                    }
+                    i++;
+                    j++;
+                }
+            }
+            return (a.Length - i).CompareTo(b.Length - j);
         }
     }
 
